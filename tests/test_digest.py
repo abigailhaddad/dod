@@ -1,13 +1,15 @@
 """The weekly email (digest/): dollar parsing, corrections, new names, the checks, and the methods page. No network."""
 import datetime as dt
+import sys
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from digest import facts, methods, parse, posts, render
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from digest import facts, methods, parse, posts, render  # noqa: E402
 
 # Real paragraphs from war.gov, trimmed after the parts these tests read.
 LETTER = ("Lockheed Martin Corp., Titusville, Florida, is awarded an un-priced letter contract modification "
