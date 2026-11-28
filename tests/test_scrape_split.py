@@ -128,3 +128,35 @@ def test_split_map_round_trip():
     changed = old.copy()
     changed.loc[1, "text"] = text + " "
     assert smr.apply_map(changed, [entry])[1]
+
+
+def test_contracting_activity_line_stays_with_its_award():
+    # Contracts for Feb. 28, 2025: the contracting-activity sentence on its own line after an UPDATE paragraph.
+    upd = ("UPDATE: Ratcliff Construction Inc., Orange Park, Florida (N6945025D0021), has been added to the "
+           "multiple-award contract for construction projects at Naval Station Guantanamo Bay, Cuba.")
+    act = "Naval Facilities Engineering Systems Command Southeast, Jacksonville, Florida, is the contracting activity."
+    assert scrape.block_units([upd, act], set()) == [("text", upd + " " + act)]
+
+
+def test_place_lookalike_without_award_verb_stays():
+    # Contracts for Sept. 20, 2019: "U.S., Europe, Guam" reads like "Company, City, State".
+    line = "Current and future work will be performed throughout the U.S., Europe, Guam, Korea and Japan."
+    assert scrape.block_units([NAVY_END, line], set()) == [("text", NAVY_END + " " + line)]
+
+
+def test_awardee_list_one_per_line_stays_one_row():
+    # Contracts for July 2, 2020: one multiple-award paragraph; the first awardee's line ends with ";".
+    lines = ["New Market Veterans,* New York, New York (SPE1C1-20-D-1296, $15,061,167);",
+             "Big Apple Visual Group,* New York, New York (SPE1C1-20-D-1294, $14,604,768); and Hilo Enterprises,* "
+             "McLean, Virginia (SPE1C1-20-D-1295, $13,235,571), have each been awarded a maximum firm-fixed-price, "
+             "indefinite-quantity contract under solicitation SPE1C1-20-R-0102 for surgical masks."]
+    assert scrape.block_units(lines, set()) == [("text", " ".join(lines))]
+
+
+def test_legend_lines_are_dropped():
+    lines = [NAVY_END, "*Small business", "* *Women-owned small business",
+             "***Small Business Administration Certified 8(a) Small Disadvantaged Business/Native American Owned Contractor"]
+    assert [u for u in scrape.block_units(lines, set()) if u[0] == "text"] == [("text", NAVY_END)]
+    # A starred note that isn't the legend is kept.
+    note = "* This contract contains updated/corrected information from the original announcement."
+    assert scrape.block_units([NAVY_END, note], set()) == [("text", NAVY_END + " " + note)]

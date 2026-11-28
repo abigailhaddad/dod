@@ -457,25 +457,44 @@ def rows_from_paras(paras, url, title, known_agencies):
 # 2026-11 the scraper read each such <p> as one row. block_units() cuts a
 # block at its <br>s (PARAS_JS's `lines`) and decides what each line is:
 #   header   -- a short known agency name ("ARMY"): changes the agency
-#   footnote -- the "*Small business" legend: dropped, as everywhere else
+#   footnote -- a "*Small business" legend line: dropped, as everywhere else
 #   text     -- an award paragraph, or the continuation of the one before it
 # A line continues the previous paragraph unless that paragraph ends a
 # sentence AND the line itself opens an award: a CORRECTION/UPDATE/NOTE tag,
-# a "Company, City, State" opening, or a dollar figure with an award verb.
+# or an award verb ("awarded", "will share", ...) together with a "Company,
+# City, State" opening or a dollar figure. A line whose first sentence is
+# "... is the contracting activity" never opens one.
 # So "Awarded Sept. 15, 2017" or "The information contained in the
 # announcement is unclassified." on their own line stay with their award.
 _TAG_OPEN_RE = re.compile(r"^\W*(correction|corection|correcton|update|udpate|note|modification)\s*:", re.I)
 _AMOUNT_RE = re.compile(r"\$\s?\d")
-_AWARD_VERB_RE = re.compile(r"\b(awarded|compete|share|added as an? awardee)\b", re.I)
-_SENTENCE_END_RE = re.compile(r"[.)\]\"\u201d'\u2019:;]\s*$")
+_AWARD_VERB_RE = re.compile(r"\b(awarded|compete|share|added as an? awardee|been added to)\b", re.I)
+_CONTRACTING_RE = re.compile(r"^[^.]{0,250}\bis the contracting (activity|authority|office)\b", re.I)
+# Not ";" or ":": a list of awardees, one per line, ends each line with ";".
+_SENTENCE_END_RE = re.compile(r"[.)\]\"\u201d'\u2019]\s*$")
 
 
 def opens_award(line):
     if _TAG_OPEN_RE.match(line):
         return True
-    if extract_company_place(line)[0]:
-        return True
-    return bool(_AMOUNT_RE.search(line) and _AWARD_VERB_RE.search(line))
+    # "Naval Facilities Engineering Systems Command Southeast, Jacksonville,
+    # Florida, is the contracting activity." on its own line looks like a
+    # "Company, City, State" opening but ends the award before it.
+    if _CONTRACTING_RE.match(line):
+        return False
+    if not _AWARD_VERB_RE.search(line):
+        return False
+    return bool(extract_company_place(line)[0] or _AMOUNT_RE.search(line))
+
+
+def is_legend_line(line):
+    """The legend at the end of an article, as one line of a block: "*Small
+    business", but also "* *Women-owned small business" or "***Small Business
+    Administration Certified 8(a) ..." that FOOTNOTE_RE doesn't take."""
+    return is_footnote(line) or bool(len(line) < 250 and _LEGEND_RE.match(line))
+
+
+_LEGEND_RE = re.compile(r"^\s*\*[*\s]*[^$]*\b(business|businesses|source|contractor)\b[^$.]*$", re.I)
 
 
 def block_units(lines, known_agencies):
@@ -487,7 +506,7 @@ def block_units(lines, known_agencies):
     for line in lines:
         if looks_like_bare_header(line) and line.strip().upper() in known_agencies:
             units.append(["header", line])
-        elif is_footnote(line):
+        elif is_legend_line(line):
             units.append(["footnote", line])
         elif (units and units[-1][0] == "text"
               and not (_SENTENCE_END_RE.search(units[-1][1]) and opens_award(line))):
@@ -567,7 +586,7 @@ one row per contract award (not per day).
 | `text` | full free-text paragraph for that award, as published |
 | `link` | URL of the source article (one per day, not per award) |
 | `article_title` | title of the source article, e.g. "Contracts for July 7, 2026" |
-| `row_index` | position of this award within its article (0-based) |
+| `row_index` | position of this award within its article (0-based); see "Changes" below |
 | `scraped_at` | UTC timestamp this row was scraped |
 
 `company`/`place` are a derived convenience, not scraped fact: a regex
@@ -581,6 +600,28 @@ amount, contract number, etc. are still only inside `text` as free text.
 Covers the full archive, July 2014 through present -- a handful of
 individual days (fewer than ten, out of ~3,000) are missing where war.gov's
 own server errors on that article or has taken it down entirely.
+
+## Changes
+
+**2026-11-28: rows that held several awards were split.** Some war.gov
+articles put several award paragraphs in one HTML paragraph, separated only
+by line breaks (the Sept. 30, 2026 Air Force section is one such paragraph
+with 19 awards). Until this date the scraper read each of those as a single
+row, so the awards after the first were hidden inside it. Using war.gov's
+own line breaks, 373 such rows became 1,289 rows, and `company`/`place`
+were recomputed for every row. "*Small business" legend lines and agency
+headers that sat inside such rows were taken out of the text, as they are
+everywhere else; 4 rows that held only the legend were removed, and a header
+now sets `agency` for the awards after it. No other text changed. In total
+the dataset went from 43,740 to 44,652 rows. A few rows still hold more
+than one award where war.gov's own page runs them together with no break.
+
+Because rows were added, **`row_index` changed for rows that come after a
+split row in the same article**: it is still the 0-based position within
+the article, but a (`link`, `row_index`) pair from before this date can
+point to a different award now. Use a Hub revision from before 2026-11-28
+to reproduce older results. Details: `scripts/split_merged_rows.py` and
+`scripts/split_merged_rows_map.json` in https://github.com/abigailhaddad/dod.
 
 U.S. government works are in the public domain. Not an official Department of
 War product.

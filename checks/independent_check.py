@@ -33,7 +33,7 @@ def main() -> int:
     con.execute(f"create view t as select * from read_parquet('{a.parquet}')")
     # One dataset row is one award paragraph (the scraper splits <br>-separated paragraphs since 2026-11), so
     # piece_no is always 0; it matches the digest's `seg`.
-    con.execute("create view pieces as select date, agency, company, link, row_index, 0 piece_no, coalesce(text, '') text from t")
+    con.execute("create view pieces as select date, agency, company, link, row_index, 0 as piece_no, coalesce(text, '') as text from t")
     con.execute(f"""create view aw as select date, regexp_replace(regexp_replace(upper(trim(agency)), '^UNITED STATES ', 'U.S. '), '^U[.]S ', 'U.S. ') ag, company, link, row_index, piece_no, text,
         try_cast(regexp_replace(regexp_extract(text, '{FIRST_DOLLAR}', 1), '[, ]', '', 'g') as double) amt
         from pieces where not regexp_matches(text, '{TAG}') and regexp_matches(text, '[$]\\s?[0-9]')""")

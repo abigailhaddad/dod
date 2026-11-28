@@ -41,6 +41,8 @@ Settings > Secrets and variables > Actions.
 - The dataset is 3 files, `data/shard-00000.parquet` to `00002`, 20,000 rows each (`SHARD_SIZE` in `scrape.py`). If it ever fragments into many small files, `scripts/compact_shards.py` merges them. It's a dry run unless you pass `--upload`.
 - Company and place come from `fields.py`. After changing it, run `python3 enrich_company_place.py --force`.
 - `dedupe.py` skips articles war.gov re-posts under a new URL.
+- Some articles put several award paragraphs in one `<p>`, separated only by `<br>`s. `block_units` in `scrape.py` cuts those into one row per award (the rules are in the comment above it). Before 2026-11-28 the scraper didn't: 373 published rows held 1,289 awards. `scripts/split_merged_rows.py` repaired the published data from war.gov's live pages, using the committed map `scripts/split_merged_rows_map.json`, through the manual workflow `.github/workflows/split_merged_rows.yml`. A few rows still hold more than one award where war.gov's page has no break between them at all.
+- **`row_index` changed on 2026-11-28** for rows after a split row in the same article (it is still the position within the article). The weekly email pins a Hugging Face revision per run, so to reproduce an older run use a revision from before that date. The dataset card says the same.
 - Tests: `pytest tests/` (see the README).
 
 No LLM, so there are no model costs.

@@ -169,7 +169,8 @@ def map_article(stored, paras, known):
 def make_entry(row, piece_texts, agencies):
     """A map entry for one published row, or None if it stays as it is."""
     text = row.text
-    if piece_texts == [text] and agencies == [row.agency]:
+    same = lambda x, y: x == y or (pd.isna(x) and pd.isna(y))
+    if piece_texts == [text] and len(agencies) == 1 and same(agencies[0], row.agency):
         return None
     spans = locate(text, piece_texts)
     if spans is None:
@@ -185,8 +186,8 @@ def make_entry(row, piece_texts, agencies):
         "row_index": int(row.row_index),
         "date": row.date,
         "text_sha1": sha1(text),
-        "agency": row.agency,
-        "pieces": [[s, e, a] for (s, e), a in zip(spans, agencies)],
+        "agency": None if pd.isna(row.agency) else row.agency,
+        "pieces": [[s, e, None if pd.isna(a) else a] for (s, e), a in zip(spans, agencies)],
         "dropped": dropped,
     }
 
@@ -196,7 +197,10 @@ def cmd_map(args):
 
     _, df = read_dataset(args.revision)
     df["aid"] = df.link.str.extract(r"/Article/(\d+)/")[0]
-    paras = article_paras(args.html)
+    paras = article_paras(args.html) if args.html else {}
+    for f in args.paras_json or []:  # PARAS_JS output saved earlier, {article id: paras}
+        for k, v in json.loads(Path(f).read_text()).items():
+            paras.setdefault(k, v)
     known = scrape.load_known_agencies()
     entries, status = [], {"exact": 0, "drift": 0}
     drift = []
@@ -217,6 +221,9 @@ def cmd_map(args):
         "articles_drifted": drift,
         "articles_not_fetched": [df[df.aid == a].link.iloc[0] for a in missing],
         "article_ids_checked": sorted(set(df.aid) & set(paras)),
+        # In the dataset when the map was built but not fetched (war.gov now
+        # 404s it, or scraped after the fix): left exactly as published.
+        "article_ids_not_fetched": missing,
         # Rows scraped from this time on come from the fixed scraper.
         "scraper_fixed_at": args.scraper_fixed_at,
         "entries": entries,
@@ -319,7 +326,7 @@ def cmd_apply(args):
     # Articles published after the map was built must have come from the
     # fixed scraper (it splits as it goes), not the old one.
     ids = old.link.str.extract(r"/Article/(\d+)/")[0]
-    later = old[~ids.isin(set(m["article_ids_checked"]))]
+    later = old[~ids.isin(set(m["article_ids_checked"]) | set(m["article_ids_not_fetched"]))]
     old_code = later[later.scraped_at < m["scraper_fixed_at"]]
     if len(old_code):
         problems.append(f"{old_code.link.nunique()} articles neither in the map nor scraped after "
@@ -368,7 +375,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("map")
-    a.add_argument("--html", required=True)
+    a.add_argument("--html", help="folder of <article id>.html (div.body innerHTML)")
+    a.add_argument("--paras-json", action="append", help="saved {article id: PARAS_JS output}; may repeat")
     a.add_argument("--revision", required=True)
     a.add_argument("--scraper-fixed-at", required=True,
                    help="UTC ISO time from which the published scraper splits blocks (the fix's merge time)")
