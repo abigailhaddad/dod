@@ -1,0 +1,164 @@
+"""The weekly email (digest/): dollar parsing, corrections, new names, the checks, and the methods page. No network."""
+import datetime as dt
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from digest import facts, methods, parse, posts, render
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Real paragraphs from war.gov, trimmed after the parts these tests read.
+LETTER = ("Lockheed Martin Corp., Titusville, Florida, is awarded an un-priced letter contract modification "
+          "(N0003026C0100P00002) with a not to exceed amount of $1,533,124,563 for TRIDENT II (D5) missile production "
+          "and deployed systems support. This contract is being awarded to the contractor on a sole source basis under "
+          "10 U.S. Code 3204(a)(1) and was previously synopsized.")
+MULTI = ("Aerocore Technologies LLC, Brownsburg, Indiana (FA8626-27-D-B001); Amentum Services Inc., Chantilly, Virginia "
+         "(FA8626-27-D-B004); and Zulu Pods Inc., Amherst, Massachusetts (FA8626-27-D-B002), have been awarded a "
+         "cumulative, maximum ceiling $16,100,000,000 indefinite-delivery/indefinite-quantity contract for advanced "
+         "propulsion enterprise work. This contract provides for research.")
+CORR = ("CORRECTION: The $16,100,000,000 indefinite-delivery/indefinite-quantity, multiple award contract announced on "
+        "Nov. 20, 2026, to fifty-eight awardees for advanced propulsion enterprise work was erroneously published. "
+        "The contracts were not awarded.")
+CUMUL = ("V2X Systems LLC, Colorado Springs, Colorado, is awarded a firm-fixed-price modification to a previously awarded "
+         "contract (N6247020D0010). This award brings the cumulative value to $219,092,027. This modification provides "
+         "for the exercise of option six.")
+MOD = ("Lockheed Martin Corp., Lockheed Martin Aeronautics Co., Fort Worth, Texas, is awarded a $330,602,692 fixed-price "
+       "incentive (firm-target) modification (P00012) to a previously awarded contract (N0001924C0010). This "
+       "modification was not competitively procured.")
+DATE_FIX = ("CORRECTION: The contract announced on Aug. 26, 2024, for BAE Systems Technology Solutions & Services Inc., "
+            "Rockville, Maryland (FA8251-24-D-0011), was not awarded on that date. The correct award date is Sept. 10, 2024.")
+
+
+def test_split_awards():
+    two = ("Acme Corp., Dayton, Ohio, was awarded a $10,000,000 contract for parts. Air Force Life Cycle Management "
+           "Center, Wright-Patterson Air Force Base, Ohio, is the contracting activity (FA8601-26-D-0002). "
+           "(Awarded on Jan. 21, 2026). Beta LLC, Austin, Texas, has been awarded a $12,000,000 contract for tools. "
+           "Robins Air Force Base, Georgia, is the contracting activity.")
+    segs = parse.split_awards(two)
+    assert len(segs) == 2 and segs[1].startswith("Beta LLC") and segs[0].endswith("(Awarded on Jan. 21, 2026).")
+    one = ("Acme Corp. was awarded a $10,000,000 contract. Robins Air Force Base is the contracting activity. "
+           "Work will be performed in Georgia.")
+    assert parse.split_awards(one) == [one]   # no dollar figure and award verb after the split: kept together
+
+
+def test_amounts():
+    assert [a[0] for a in parse.amounts("$1,234,567 and $33,718,966.88. and $45 million and $1.2 billion")] == \
+        [1234567, 33718966.88, 45e6, 1.2e9]
+    assert parse.amounts("$95,000.000")[0][0] == 95000  # war.gov typo
+    assert parse.amounts("a $10,127, 935 contract")[0][0] == 10127935  # war.gov typo
+
+
+@pytest.mark.parametrize("text,amount,kind,phrase", [
+    (LETTER, 1533124563, "announced ceiling of a modification",
+     "awarded an un-priced letter contract modification … with a not to exceed amount of $1,533,124,563"),
+    (MULTI, 16.1e9, "announced combined ceiling of a contract",
+     "awarded a cumulative, maximum ceiling $16,100,000,000 indefinite-delivery/indefinite-quantity contract"),
+    (CUMUL, 219092027, "cumulative value after this action", "brings the cumulative value to $219,092,027"),
+    (MOD, 330602692, "announced value of a modification", "awarded a $330,602,692 fixed-price incentive … modification"),
+])
+def test_headline(text, amount, kind, phrase):
+    h = parse.headline(text)
+    assert (h["amount"], h["kind"], h["phrase"]) == (amount, kind, phrase)
+
+
+def test_fixed_ceiling_is_a_type_not_a_ceiling():
+    t = "Huntington Ingalls Inc., Pascagoula, Mississippi, is awarded a $5,099,973,132 fixed-ceiling incentive contract for ships."
+    assert parse.headline(t)["kind"] == "announced value of a contract"
+
+
+def test_multi_flags_purpose():
+    assert parse.is_multi(MULTI, "Aerocore Technologies LLC") and not parse.is_multi(LETTER, "Lockheed Martin Corp.")
+    assert [f[0] for f in parse.flags(LETTER)] == ["sole-source", "letter contract"]
+    assert parse.flags(MOD) == [("not competed", "This modification was not competitively procured.")]
+    h = parse.headline(MULTI)
+    assert parse.purpose(MULTI, h["end"]) == "advanced propulsion enterprise work"
+
+
+def test_sentences_skip_abbreviations():
+    s = parse.sentence_around(CORR, CORR.index("erroneously"), CORR.index("erroneously") + 5, max_words=40)
+    assert s.startswith("CORRECTION: The $16,100,000,000") and s.endswith("erroneously published.")
+
+
+def test_corrections():
+    assert parse.is_tagged(CORR) and parse.is_tagged("Correction: x") and parse.is_tagged("UDPATE: x")
+    assert parse.correction_matches(CORR, MULTI, dt.date(2026, 11, 20), "Aerocore Technologies LLC", "$16,100,000,000")
+    assert not parse.correction_matches(CORR, MULTI, dt.date(2026, 11, 19), "Aerocore Technologies LLC", "$16,100,000,000")
+    assert parse.is_withdrawal(CORR) and not parse.is_withdrawal(DATE_FIX)
+
+
+def test_name_key():
+    assert parse.name_key("The Boeing Co.") == "boeing"
+    assert parse.name_key("Mehrs Global LLC") == "mehrs global"
+    assert parse.name_key("AB Inc.") is None  # too short to search for
+
+
+def _df(rows):
+    return pd.DataFrame([{"date": d, "agency": ag, "company": c, "place": "Somewhere, Ohio", "text": t,
+                          "link": f"https://www.war.gov/x/{d}/", "article_title": "", "row_index": i}
+                         for i, (d, ag, c, t) in enumerate(rows)])
+
+
+def test_compute_withdrawn_leads_and_is_left_out():
+    rows = [("2026-11-20", "AIR FORCE", "Aerocore Technologies LLC", MULTI),
+            ("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER),
+            ("2026-11-23", "AIR FORCE", None, CORR),
+            ("2026-01-05", "NAVY", "Lockheed Martin Corp.", LETTER.replace("Nov", "Jan"))]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    assert f["lead"]["company"] == "Aerocore Technologies LLC" and f["lead"]["withdrawn"]
+    assert [a["company"] for a in f["largest"]] == ["Lockheed Martin Corp."]
+    assert f["week_total_live"] == 1533124563
+    assert f["awards_in_week"] == 2 and f["tagged_in_week"] == 0  # the correction is dated after the week
+    # Lockheed appears in an earlier paragraph; Aerocore is withdrawn, so neither is a new name
+    assert f["new_names"] == []
+    subj, body = render.subject(f), render.body(f)
+    assert render.check(f, subj, body) == []
+    assert body.startswith("The week's largest announcement, a $16.1 billion combined ceiling from the Air Force")
+    assert "“The contracts were not awarded.”" in body
+    assert subj == "DoD contract announcements: week of November 16–22, 2026"
+
+
+def test_new_name_and_near_spelling():
+    rows = [("2026-11-19", "NAVY", "Mehrs Global LLC", "Mehrs Global LLC, Winter Springs, Florida, was awarded a "
+             "$26,975,174 firm-fixed-price contract for stevedoring."),
+            ("2026-11-19", "NAVY", "Mesotech Internation Inc.", "Mesotech Internation Inc., Rancho Cordova, "
+             "California, has been awarded a $26,545,182 contract for support."),
+            ("2025-01-06", "NAVY", "Mesotech International Inc.", "Mesotech International Inc., Rancho Cordova, "
+             "California, has been awarded a $9,000,000 contract for support.")]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    assert [a["company"] for a in f["new_names"]] == ["Mehrs Global LLC"]
+    assert f["near_names"] == [{"company": "Mesotech Internation Inc.", "near": "mesotech international"}]
+
+
+def test_check_catches_made_up_quote_and_figures():
+    rows = [("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER)]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    subj, body = render.subject(f), render.body(f)
+    assert render.check(f, subj, body) == []
+    bad = body.replace("un-priced letter contract", "priced contract")
+    assert any("quote not in source" in p for p in render.check(f, subj, bad))
+    assert any("not computed" in p for p in render.check(f, subj, body + "\n$9.9 billion more"))
+    assert any("more than one number" in p for p in render.check(f, subj, "Up 5 from 3.\n\n" + body))
+
+
+def test_money():
+    assert [render.money(x) for x in (16.1e9, 1533124563, 332.5e6, 9822883, 985e6)] == \
+        ["$16.1 billion", "$1.53 billion", "$332.5 million", "$9.8 million", "$985 million"]
+
+
+def test_last_full_week():
+    assert facts.last_full_week(dt.date(2026, 12, 3)) == dt.date(2026, 11, 23)   # a Thursday send
+    assert facts.last_full_week(dt.date(2026, 11, 30)) == dt.date(2026, 11, 23)
+
+
+def test_methods_file_matches_module():
+    assert (ROOT / "methods" / "dod.md").read_text() == methods.text()
+
+
+def test_post_front_matter(tmp_path):
+    p = posts.write_post(tmp_path, "2026-11-16", "DoD contract announcements: week of November 16–22, 2026", "Body\n",
+                         sent_at="2026-11-19T14:05:00Z")
+    assert p == tmp_path / "posts" / "dod" / "2026-11-16.md"
+    assert p.read_text().startswith('---\ntopic: "DoD contract announcements"\nslug: dod\nweek: 2026-11-16\n')
+    assert posts.posted_weeks(tmp_path) == ["2026-11-16"]

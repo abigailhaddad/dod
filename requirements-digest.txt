@@ -1,0 +1,7 @@
+# The weekly email (digest/) and its tests. No browser needed.
+huggingface_hub
+pandas
+pyarrow
+python-dotenv
+pytest
+topic-mail @ git+https://github.com/abigailhaddad/topic-mail@dcd7fd5

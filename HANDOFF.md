@@ -12,6 +12,8 @@ A scraper for the Defense Department's daily contract announcements (war.gov/New
 
 `.github/workflows/daily.yml` is the only workflow. It runs the tests, scrapes new announcements, fills in company and place, rebuilds the site's data file and deploys the site to Cloudflare. The schedule is at the top of the file, and you can also start it from the Actions tab.
 
+`.github/workflows/weekly_email.yml` builds the weekly "DoD contract announcements" email for the Federal Data Stories newsletter (Buttondown) from the dataset, Thursdays 14:00 UTC, with `digest/`. It saves a draft unless the repository variable `SEND_ENABLED` is `true`. Secrets: `BUTTONDOWN_API_KEY`, `PREVIEW_TO`. How the email is made: `methods/dod.md`. `checks/independent_check.py` recomputes a week's numbers in DuckDB SQL as a second check.
+
 ## Secrets and variables
 
 Settings > Secrets and variables > Actions.

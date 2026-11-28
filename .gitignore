@@ -12,3 +12,5 @@ scrape*.log
 web/data/*.parquet
 node_modules/
 .wrangler/
+out/
+data/hf-cache/
