@@ -37,6 +37,7 @@ from config import REPO_ID
 from dedupe import is_repost, row_key
 from fields import extract_company_place
 from health import RunStats, problems
+from hf_retry import hf_retry
 
 load_dotenv()
 import os
@@ -507,7 +508,8 @@ def push_shard(rows, shard_num, dry_run):
     from huggingface_hub import HfApi
 
     api = HfApi(token=os.environ.get("HF_TOKEN"))
-    api.upload_file(
+    hf_retry(
+        api.upload_file,
         path_or_fileobj=str(shard_path),
         path_in_repo=f"data/shard-{shard_num:05d}.parquet",
         repo_id=REPO_ID,
@@ -524,7 +526,8 @@ def ensure_repo_and_card(dry_run):
     api = HfApi(token=os.environ.get("HF_TOKEN"))
     api.create_repo(repo_id=REPO_ID, repo_type="dataset", exist_ok=True)
     card = CARD_TEMPLATE.format(updated=date.today().isoformat())
-    api.upload_file(
+    hf_retry(
+        api.upload_file,
         path_or_fileobj=card.encode(),
         path_in_repo="README.md",
         repo_id=REPO_ID,

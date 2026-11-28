@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 from config import REPO_ID
 from fields import extract_company_place
+from hf_retry import hf_retry
 
 load_dotenv()
 
@@ -69,7 +70,8 @@ def main():
 
     print(f"{'would update' if args.dry_run else 'updating'} {len(ops) if not args.dry_run else '?'} / {len(shard_files)} shards", file=sys.stderr)
     if ops:
-        api.create_commit(
+        hf_retry(
+            api.create_commit,
             repo_id=REPO_ID, repo_type="dataset", operations=ops,
             commit_message=f"Add company/place to {len(ops)} shards",
         )
