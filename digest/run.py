@@ -1,4 +1,4 @@
-"""Build (and optionally send) the weekly DoD contract announcements email.
+"""Build (and optionally send) this topic's weekly email (topic name and wording: text.yaml).
 
     python -m digest.run --mode dry-run --out out/                  # last full Monday-Sunday week, files only
     python -m digest.run --week 2026-11-16 --mode draft --example --preview-to you@example.org
@@ -19,6 +19,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import data, facts, posts, render
+from .text import t
 
 MAX_AGE_HOURS = 48
 EASTERN = ZoneInfo("America/New_York")
@@ -104,7 +105,7 @@ def main(argv=None) -> int:
             a.mode = "draft"
     if a.mode != "dry-run":
         from topic_mail import send
-        subject = ("[Example] " if a.example else "") + subj
+        subject = (t("example_prefix") if a.example else "") + subj
         edition = week.isoformat() + ("-example" if a.example else "")
         r = send(posts.TOPIC, subject[:250], text, edition=edition, mode=a.mode, preview_to=a.preview_to or None)
         log({"topic": posts.TOPIC, "edition": edition, **{x: r.get(x) for x in ("action", "id", "status")}})

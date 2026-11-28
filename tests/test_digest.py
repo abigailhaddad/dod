@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from digest import facts, methods, parse, posts, render  # noqa: E402
+from digest.text import TOPIC
 
 # Real paragraphs from war.gov, trimmed after the parts these tests read.
 LETTER = ("Lockheed Martin Corp., Titusville, Florida, is awarded an un-priced letter contract modification "
@@ -108,7 +109,7 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert render.check(f, subj, body) == []
     assert body.startswith("The week's largest announcement, a $16.1 billion combined ceiling from the Air Force")
     assert "“The contracts were not awarded.”" in body
-    assert subj == "DoD contract announcements: week of November 16–22, 2026"
+    assert subj == f"{TOPIC}: week of November 16–22, 2026"
     # The footer is one line: the methods page, then the code.
     assert body.rstrip("\n").split("\n")[-1] == (
         "[How this is made](https://data-stories.abigailhaddad.com/dod/#how) · [Code](https://github.com/abigailhaddad/dod)")
@@ -152,10 +153,10 @@ def test_methods_file_matches_module():
 
 
 def test_post_front_matter(tmp_path):
-    p = posts.write_post(tmp_path, "2026-11-16", "DoD contract announcements: week of November 16–22, 2026", "Body\n",
+    p = posts.write_post(tmp_path, "2026-11-16", f"{TOPIC}: week of November 16–22, 2026", "Body\n",
                          sent_at="2026-11-19T14:05:00Z")
     assert p == tmp_path / "posts" / "dod" / "2026-11-16.md"
-    assert p.read_text().startswith('---\ntopic: "DoD contract announcements"\nslug: dod\nweek: 2026-11-16\n')
+    assert p.read_text().startswith(f'---\ntopic: "{TOPIC}"\nslug: dod\nweek: 2026-11-16\n')
     assert posts.posted_weeks(tmp_path) == ["2026-11-16"]
 
 

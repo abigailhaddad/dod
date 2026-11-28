@@ -1,0 +1,66 @@
+# Every word a reader sees from digest/, in one place: the weekly email (and its post on
+# data-stories.abigailhaddad.com) and the methods page (methods/dod.md, written by `python -m digest.methods`).
+# Code decides what to show and fills the {placeholders}; edit the words here only.
+#
+# topic     the Buttondown tag, exactly; also the post's front-matter topic and the start of the subject
+# repo_url  this repo; the footer and the methods page link to it
+
+topic: DoD contract announcements
+repo_url: https://github.com/abigailhaddad/dod
+
+text:
+  subject: "{topic}: week of {week}"
+  example_prefix: "[Example] "
+  footer: "[How this is made]({site}/{slug}/#how) · [Code]({repo})"
+  weekdays: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
+  months: [January, February, March, April, May, June, July, August, September, October, November, December]
+  billions: "${x} billion"
+  millions: "${x} million"
+  no_agency: agency not given
+  name_unextracted: "**“{opening}”** (name not extracted)"
+  company_unextracted: "**company not extracted**"
+  and_others: " and others"
+  announcement_link: "[{day} announcement]({link})"
+
+  lead_none: No contract awards were announced this week.
+  lead_amount: "{amount} {combined}{noun}"
+  combined: "combined "
+  noun_ceiling: ceiling
+  noun_award: award
+  purpose: "for {purpose}"
+  lead_withdrawn: >-
+    The week's largest announcement, a {what} from the {service}{purpose}, was withdrawn in a correction posted
+    {when}: {quote} ([correction]({link}))
+  lead_withdrawn_purpose: " {quote}"
+  lead_no_name: a company the text names
+  lead: "The largest award announced this week: {what} from the {service} to {name}{others}{purpose} ({link})."
+  lead_purpose: ", {quote}"
+
+  award_line: "{who}, {agency}: {amount}, {kind} ({phrase}). {link}."
+  correction: " Correction posted {day}: {quote}"
+  withdrawn_line: "{who}, {agency}: {amount}, {kind} ({phrase}). {link}. Correction posted {day}: {quote} ([correction]({correction}))"
+  new_name_line: "{who}, {agency}: {amount}, {kind}. {link}."
+  move_line: >-
+    **{agency}**: {total} in announced first-listed amounts, against a median of {median} a week over the previous
+    eight weeks.
+  move_largest: " Largest single item: {amount}."
+  flagged_line: "{who}, {agency}: {amount}. {flags} {link}."
+
+  heading_largest: Largest awards
+  heading_withdrawn: Withdrawn after announcement
+  heading_new_names: "Company names not in any earlier announcement back to {since}"
+  heading_moves: Biggest moves by service
+  heading_flagged: Sole-source, not competed or undefinitized, as the text says
+  missing_days: "No announcements are dated {days}."
+
+  # The methods page: one sentence and a bullet per step, each linking to the file that does it ({code} is this
+  # repo's blob/main). Thresholds, patterns and term lists stay in the code, not here (tests/test_digest.py checks).
+  methods: |
+    This weekly email covers the Defense Department's daily contract announcements for the previous Monday-to-Sunday week.
+
+    - Data: [war.gov/News/Contracts](https://www.war.gov/News/Contracts/), copied to a [Hugging Face dataset](https://huggingface.co/datasets/abigailhaddad/dod-daily-contracts) by [the daily scraper]({code}/scrape.py)
+    - Reading each award: dollar figure, company, corrections and competition wording are found by pattern ([digest/parse.py]({code}/digest/parse.py), [fields.py]({code}/fields.py))
+    - Selection: largest awards, company names not in any earlier announcement, and service totals far from their usual week ([digest/facts.py]({code}/digest/facts.py))
+    - Writing: code only ([digest/render.py]({code}/digest/render.py))
+    - Checks: each quote must appear word for word in its announcement and each dollar figure must be one the code computed, or nothing is drafted or sent ([digest/render.py]({code}/digest/render.py)); a send needs a freshly updated dataset ([digest/run.py]({code}/digest/run.py))
+    - Caveat: the dollar figure war.gov leads with may be a contract ceiling or the value of a modification, not money spent; each figure in the email says which kind it is

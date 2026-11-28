@@ -16,6 +16,7 @@ A scraper that copies the Defense Department's daily contract announcements from
 - Company and place: split off each paragraph by [fields.py](fields.py), a best-effort pattern match; see the dataset card
 - Website data: [build_web_data.py](build_web_data.py) builds the file behind the searchable table ([web/](web/))
 - Email: [.github/workflows/weekly_email.yml](.github/workflows/weekly_email.yml) runs [digest/](digest/)
+- Email wording (topic name, subject, headings, every sentence of the email and the methods page): [digest/text.yaml](digest/text.yaml)
 - Operator notes: [HANDOFF.md](HANDOFF.md)
 
 ## Running locally

@@ -9,7 +9,8 @@ import datetime as dt
 import json
 from pathlib import Path
 
-TOPIC = "DoD contract announcements"
+from .text import TOPIC
+
 SLUG = "dod"
 SENT = {"about_to_send", "in_flight", "sent", "scheduled", "imported"}
 

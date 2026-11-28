@@ -7,11 +7,10 @@ import datetime as dt
 import re
 
 from .methods import footer
+from .text import TEXT, TOPIC, t
 
-TOPIC = "DoD contract announcements"
-WEEKDAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-         "November", "December"]
+WEEKDAY = TEXT["weekdays"]
+MONTH = TEXT["months"]
 ACRONYMS = {"U.S.", "DARPA"}
 
 
@@ -19,16 +18,16 @@ def money(x: float) -> str:
     """$16.1 billion, $1.53 billion, $332.5 million, $9.8 million. The exact figure is in the quote beside it."""
     if x >= 1e9:
         s = f"{x / 1e9:.2f}".rstrip("0").rstrip(".")
-        return f"${s} billion"
+        return t("billions", x=s)
     if x >= 1e6:
         s = f"{x / 1e6:.1f}".rstrip("0").rstrip(".")
-        return f"${s} million"
+        return t("millions", x=s)
     return f"${x:,.0f}"
 
 
 def day(iso: str) -> str:
     d = dt.date.fromisoformat(iso)
-    return f"{MONTH[d.month - 1][:3]}. {d.day}" if d.month != 5 else f"May {d.day}"
+    return f"{MONTH[d.month - 1][:3]}. {d.day}" if d.month != 5 else f"{MONTH[4]} {d.day}"
 
 
 def week_label(week: str) -> str:
@@ -43,7 +42,7 @@ def week_label(week: str) -> str:
 
 def agency(a: str | None) -> str:
     if not a:
-        return "agency not given"
+        return t("no_agency")
     out = []
     for w in a.split():
         if w in ACRONYMS:
@@ -59,14 +58,14 @@ def who(a: dict, place: bool = False) -> str:
     if a["company"]:
         name = f"**{a['company'].rstrip('*').strip()}**" + (f" ({a['place']})" if place and a["place"] else "")
     elif a["opening"]:
-        name = f"**“{a['opening']}”** (name not extracted)"
+        name = t("name_unextracted", opening=a["opening"])
     else:
-        name = "**company not extracted**"
-    return name + (" and others" if a["multi"] else "")
+        name = t("company_unextracted")
+    return name + (t("and_others") if a["multi"] else "")
 
 
 def subject(f: dict) -> str:
-    return f"DoD contract announcements: week of {week_label(f['week'])}"
+    return t("subject", topic=TOPIC, week=week_label(f["week"]))
 
 
 def _quote(s: str) -> str:
@@ -74,7 +73,7 @@ def _quote(s: str) -> str:
 
 
 def _link(a: dict) -> str:
-    return f"[{day(a['date'])} announcement]({a['link']})"
+    return t("announcement_link", day=day(a["date"]), link=a["link"])
 
 
 def _when(iso: str, after: str) -> str:
@@ -85,30 +84,31 @@ def _when(iso: str, after: str) -> str:
 def lead(f: dict) -> str:
     a = f["lead"]
     if a is None:
-        return "No contract awards were announced this week."
+        return t("lead_none")
     purpose = a["purpose"] if a["purpose"] and len(a["purpose"].split()) >= 3 else None
-    what = f"{money(a['amount'])} {'combined ' if a['multi'] else ''}{'ceiling' if 'ceiling' in a['kind'] else 'award'}"
+    what = t("lead_amount", amount=money(a["amount"]), combined=t("combined") if a["multi"] else "",
+             noun=t("noun_ceiling") if "ceiling" in a["kind"] else t("noun_award"))
+    purpose_q = _quote(t("purpose", purpose=purpose)) if purpose else None
     service = agency(a["agency"])
     if a["withdrawn"]:
         c = next(c for c in a["corrections"] if c["withdrawn"])
-        return (f"The week's largest announcement, a {what} from the {service}"
-                + (f" {_quote('for ' + purpose)}" if purpose else "")
-                + f", was withdrawn in a correction posted {_when(c['date'], a['date'])}: {_quote(c['quote'])} "
-                f"([correction]({c['link']}))")
+        return t("lead_withdrawn", what=what, service=service,
+                 purpose=t("lead_withdrawn_purpose", quote=purpose_q) if purpose else "",
+                 when=_when(c["date"], a["date"]), quote=_quote(c["quote"]), link=c["link"])
     name = (a["company"] and a["company"].rstrip("*").strip()) or (a["opening"] and _quote(a["opening"])) \
-        or "a company the text names"
-    return (f"The largest award announced this week: {what} from the {service} to {name}"
-            + (" and others" if a["multi"] else "")
-            + (f", {_quote('for ' + purpose)}" if purpose else "") + f" ({_link(a)}).")
+        or t("lead_no_name")
+    return t("lead", what=what, service=service, name=name, others=t("and_others") if a["multi"] else "",
+             purpose=t("lead_purpose", quote=purpose_q) if purpose else "", link=_link(a))
 
 
 def award_line(a: dict) -> str:
-    s = f"{who(a)}, {agency(a['agency'])}: {money(a['amount'])}, {a['kind']} ({_quote(a['phrase'])}). {_link(a)}."
+    s = t("award_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]), kind=a["kind"],
+          phrase=_quote(a["phrase"]), link=_link(a))
     seen = set()
     for c in a.get("corrections", []):
         if not c["withdrawn"] and c["quote"] not in seen:
             seen.add(c["quote"])
-            s += f" Correction posted {day(c['date'])}: {_quote(c['quote'])}"
+            s += t("correction", day=day(c["date"]), quote=_quote(c["quote"]))
     return s
 
 
@@ -117,38 +117,38 @@ def bullets(f: dict) -> list[tuple[str, list[str]]]:
     out = []
     lead_a = f["lead"]
     if lead_a is not None and not lead_a["withdrawn"]:
-        out.append(("Largest awards", [award_line(lead_a)] + [award_line(a) for a in f["largest"]]))
+        out.append((t("heading_largest"), [award_line(lead_a)] + [award_line(a) for a in f["largest"]]))
     elif f["largest"]:
-        out.append(("Largest awards", [award_line(a) for a in f["largest"]]))
+        out.append((t("heading_largest"), [award_line(a) for a in f["largest"]]))
     wd = [a for a in f["withdrawn"] if a is not lead_a]
     if wd or (lead_a is not None and lead_a["withdrawn"]):
         lines = []
         for a in f["withdrawn"]:
             c = next(c for c in a["corrections"] if c["withdrawn"])
-            lines.append(f"{who(a)}, {agency(a['agency'])}: {money(a['amount'])}, {a['kind']} "
-                         f"({_quote(a['phrase'])}). {_link(a)}. "
-                         f"Correction posted {day(c['date'])}: {_quote(c['quote'])} ([correction]({c['link']}))")
-        out.append(("Withdrawn after announcement", lines))
+            lines.append(t("withdrawn_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]),
+                           kind=a["kind"], phrase=_quote(a["phrase"]), link=_link(a), day=day(c["date"]),
+                           quote=_quote(c["quote"]), correction=c["link"]))
+        out.append((t("heading_withdrawn"), lines))
     if f["new_names"]:
         since = dt.date.fromisoformat(f["archive_start"]).year if f["archive_start"] else None
-        lines = [f"{who(a, place=True)}, {agency(a['agency'])}: "
-                 f"{money(a['amount'])}, {a['kind']}. {_link(a)}." for a in f["new_names"]]
-        out.append((f"Company names not in any earlier announcement back to {since}", lines))
+        lines = [t("new_name_line", who=who(a, place=True), agency=agency(a["agency"]), amount=money(a["amount"]),
+                   kind=a["kind"], link=_link(a)) for a in f["new_names"]]
+        out.append((t("heading_new_names", since=since), lines))
     if f["moves"]:
         lines = []
         for m in f["moves"]:
-            s = (f"**{agency(m['agency'])}**: {money(m['week_total'])} in announced first-listed amounts, against a "
-                 f"median of {money(m['prior_median'])} a week over the previous eight weeks.")
+            s = t("move_line", agency=agency(m["agency"]), total=money(m["week_total"]), median=money(m["prior_median"]))
             if m["largest"] and m["week_total"] > m["prior_median"]:
-                s += f" Largest single item: {money(m['largest']['amount'])}."
+                s += t("move_largest", amount=money(m["largest"]["amount"]))
             lines.append(s)
-        out.append(("Biggest moves by service", lines))
+        out.append((t("heading_moves"), lines))
     if f["flagged"]:
         lines = []
         for a in f["flagged"]:
             fl = "; ".join(_quote(q) for _, q in a["flags"])
-            lines.append(f"{who(a)}, {agency(a['agency'])}: {money(a['amount'])}. {fl} {_link(a)}.")
-        out.append(("Sole-source, not competed or undefinitized, as the text says", lines))
+            lines.append(t("flagged_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]), flags=fl,
+                           link=_link(a)))
+        out.append((t("heading_flagged"), lines))
     return out
 
 
@@ -156,8 +156,8 @@ def note(f: dict) -> str | None:
     """What isn't comparable this week, when something isn't."""
     parts = []
     if f["missing_weekdays"]:
-        parts.append("No announcements are dated " + ", ".join(
-            f"{WEEKDAY[dt.date.fromisoformat(d).weekday()]}, {day(d)}" for d in f["missing_weekdays"]) + ".")
+        parts.append(t("missing_days", days=", ".join(
+            f"{WEEKDAY[dt.date.fromisoformat(d).weekday()]}, {day(d)}" for d in f["missing_weekdays"])))
     return " ".join(parts) or None
 
 
@@ -192,7 +192,7 @@ def check(f: dict, subj: str, text: str) -> list[str]:
     subject or a heading."""
     problems = []
     norm = lambda s: re.sub(r"\s+", " ", s)
-    sources = [norm(t) for t in _quote_sources(f)]
+    sources = [norm(x) for x in _quote_sources(f)]
     for q in QUOTE_RE.findall(text):
         for piece in (p.strip(" ,") for p in q.split("…")):
             if piece and not any(piece in s for s in sources):
