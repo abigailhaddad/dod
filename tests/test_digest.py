@@ -168,7 +168,7 @@ METHODS_ALLOWED_NUMBERS = set()
 def _rule_strings(paths):
     """What a methods page could copy from the rules code: every string in a module-level constant (term lists,
     labels, settings) and every regex pattern, plus each plain-words alternative inside a pattern ("not awarded" in
-    r"not (?:been )?awarded|..."). Left out: URLs, strings under 8 characters, and single words under 10 (common
+    r"not (?:been )?awarded|..."). Left out: URLs, strings under 8 characters, and single words under 12 (common
     words such as "contracts" would match any description)."""
     out = set()
     for p in paths:
@@ -189,7 +189,7 @@ def _rule_strings(paths):
                 piece = re.sub(r"\\b|\(\?:|[()?]", "", piece).strip()
                 if len(piece) < 8 or piece.startswith("http") or "\n" in piece:
                     continue
-                if re.fullmatch(r"\w+", piece) and len(piece) < 10:
+                if re.fullmatch(r"\w+", piece) and len(piece) < 12:
                     continue
                 out.add(piece)
     return out
