@@ -23,7 +23,8 @@ A scraper that copies the Defense Department's daily contract announcements from
 ```bash
 pip install -r requirements.txt -r requirements-digest.txt
 playwright install chromium
-python3 scrape.py --max-articles 5 --dry-run   # needs HF_TOKEN in .env to publish without --dry-run
+python3 scrape.py --max-articles 5 --dry-run   # opens Chrome; skips the upload but still writes a shard and
+                                               # data/seen_articles.json, so back up data/ first
 python -m digest.run --mode dry-run --out out/  # builds the email, sends nothing
 pytest -q tests/test_digest.py
 ```
