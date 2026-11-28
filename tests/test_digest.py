@@ -1,5 +1,7 @@
 """The weekly email (digest/): dollar parsing, corrections, new names, the checks, and the methods page. No network."""
+import ast
 import datetime as dt
+import re
 import sys
 from pathlib import Path
 
@@ -152,3 +154,60 @@ def test_post_front_matter(tmp_path):
     assert p == tmp_path / "posts" / "dod" / "2026-11-16.md"
     assert p.read_text().startswith('---\ntopic: "DoD contract announcements"\nslug: dod\nweek: 2026-11-16\n')
     assert posts.posted_weeks(tmp_path) == ["2026-11-16"]
+
+
+
+
+# ── the methods page hard-codes nothing that can drift ──────────────────
+# methods/dod.md links to the code that holds the rules instead of repeating them: no model ids, no dollar amounts, no
+# numbers, and no term, label or pattern copied from the rules code.
+METHODS_RULES = [ROOT / f for f in ("digest/parse.py", "digest/facts.py", "digest/render.py", "digest/run.py", "fields.py")]
+METHODS_ALLOWED_NUMBERS = set()
+
+
+def _rule_strings(paths):
+    """What a methods page could copy from the rules code: every string in a module-level constant (term lists,
+    labels, settings) and every regex pattern, plus each plain-words alternative inside a pattern ("not awarded" in
+    r"not (?:been )?awarded|..."). Left out: URLs, strings under 8 characters, and single words under 10 (common
+    words such as "contracts" would match any description)."""
+    out = set()
+    for p in paths:
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        found = []
+        for n in tree.body:
+            if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                if any(isinstance(t, ast.Name) and t.id.isupper() for t in targets) and n.value is not None:
+                    found += [c.value for c in ast.walk(n.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+        for n in ast.walk(tree):
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
+                    and n.func.value.id == "re" and n.args and isinstance(n.args[0], ast.Constant)
+                    and isinstance(n.args[0].value, str)):
+                found.append(n.args[0].value)
+        for s in found:
+            for piece in [s] + s.split("|"):
+                piece = re.sub(r"\\b|\(\?:|[()?]", "", piece).strip()
+                if len(piece) < 8 or piece.startswith("http") or "\n" in piece:
+                    continue
+                if re.fullmatch(r"\w+", piece) and len(piece) < 10:
+                    continue
+                out.add(piece)
+    return out
+
+
+def test_methods_has_no_model_id_or_dollars():
+    md = (ROOT / "methods/dod.md").read_text(encoding="utf-8")
+    assert "claude-" not in md.lower()
+    assert not re.search(r"\$\s?\d", md)
+
+
+def test_methods_has_no_numbers_outside_links():
+    prose = re.sub(r"\[[^\]]*\]\([^)]*\)", " ", (ROOT / "methods/dod.md").read_text(encoding="utf-8"))
+    assert set(re.findall(r"\d[\d,.]*", prose)) <= METHODS_ALLOWED_NUMBERS
+
+
+def test_methods_copies_nothing_from_the_rules_code():
+    prose = re.sub(r"\]\([^)]*\)", "]", (ROOT / "methods/dod.md").read_text(encoding="utf-8")).lower()
+    copied = sorted(s for s in _rule_strings(METHODS_RULES)
+                    if re.search(r"(?<!\w)" + re.escape(s.lower()) + r"(?!\w)", prose))
+    assert not copied, copied
