@@ -109,6 +109,9 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert body.startswith("The week's largest announcement, a $16.1 billion combined ceiling from the Air Force")
     assert "“The contracts were not awarded.”" in body
     assert subj == "DoD contract announcements: week of November 16–22, 2026"
+    # The footer is one line: the methods page, then the code.
+    assert body.rstrip("\n").split("\n")[-1] == (
+        "[How this is made](https://data-stories.abigailhaddad.com/dod/#how) · [Code](https://github.com/abigailhaddad/dod)")
 
 
 def test_new_name_and_near_spelling():

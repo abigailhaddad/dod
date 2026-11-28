@@ -10,7 +10,8 @@ from pathlib import Path
 SITE = "https://data-stories.abigailhaddad.com"
 SLUG = "dod"
 
-G = "https://github.com/abigailhaddad/dod/blob/main"
+REPO = "https://github.com/abigailhaddad/dod"
+G = f"{REPO}/blob/main"
 
 # One sentence and a bullet per step, each linking to the file that does it. Thresholds, patterns and term lists stay
 # in the code, not here, so this page can't drift from it (tests/test_digest.py checks).
@@ -35,7 +36,7 @@ spent; each figure in the email says which kind it is
 
 
 def footer() -> str:
-    return f"How this is made, and past editions: {SITE}/{SLUG}/#how"
+    return f"[How this is made]({SITE}/{SLUG}/#how) · [Code]({REPO})"
 
 
 def text() -> str:
