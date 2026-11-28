@@ -29,6 +29,8 @@ usual week ([digest/facts.py]({G}/digest/facts.py))
 - Checks: each quote must appear word for word in its announcement and each dollar figure must be one the code \
 computed, or nothing is drafted or sent \
 ([digest/render.py]({G}/digest/render.py)); a send needs a freshly updated dataset ([digest/run.py]({G}/digest/run.py))
+- Caveat: the dollar figure war.gov leads with may be a contract ceiling or the value of a modification, not money \
+spent; each figure in the email says which kind it is
 """
 
 

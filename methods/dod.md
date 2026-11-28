@@ -5,3 +5,4 @@ This weekly email covers the Defense Department's daily contract announcements f
 - Selection: largest awards, company names not in any earlier announcement, and service totals far from their usual week ([digest/facts.py](https://github.com/abigailhaddad/dod/blob/main/digest/facts.py))
 - Writing: code only ([digest/render.py](https://github.com/abigailhaddad/dod/blob/main/digest/render.py))
 - Checks: each quote must appear word for word in its announcement and each dollar figure must be one the code computed, or nothing is drafted or sent ([digest/render.py](https://github.com/abigailhaddad/dod/blob/main/digest/render.py)); a send needs a freshly updated dataset ([digest/run.py](https://github.com/abigailhaddad/dod/blob/main/digest/run.py))
+- Caveat: the dollar figure war.gov leads with may be a contract ceiling or the value of a modification, not money spent; each figure in the email says which kind it is
