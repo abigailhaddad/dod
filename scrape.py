@@ -35,6 +35,7 @@ from playwright.sync_api import sync_playwright
 
 from config import REPO_ID
 from dedupe import is_repost, row_key
+from fields import extract_company_place
 from health import RunStats, problems
 
 load_dotenv()
@@ -271,121 +272,135 @@ class ArticleUnavailable(Exception):
     empty row list as done."""
 
 
+# Runs in the article page; returns div.body's blocks as
+# [{text, lines, isHeader, isNote}]. tests/ run it on saved HTML too.
+PARAS_JS = """() => {
+    // Paragraph markup drifts across the archive: modern articles
+    // wrap every award in its own <p>; some 2019-era articles wrap
+    // each award in a <div> instead, or wrap only the headers in a
+    // <div> and leave the award text as bare text nodes separated
+    // by <br> with no wrapping element at all; some 2017-era
+    // articles (raw Word-paste HTML, complete with MSO conditional
+    // comments and <style> blocks) wrap the ENTIRE article body in
+    // one extra <div>, itself containing normal <p> tags. A single
+    // fixed selector can't cover all of that, so this walks
+    // div.body's child nodes and reconstructs blocks by splitting
+    // on <br>, on <p> boundaries (always a leaf block), and on
+    // <div> boundaries -- but a <div> is only treated as a leaf
+    // block if it has no nested <p>/<div> of its own; if it does,
+    // it's a transparent wrapper and gets walked the same way as
+    // div.body itself. <style>/<script> content and comments are
+    // skipped outright so raw CSS/JS source never leaks in as text.
+    const body = document.querySelector('div.body');
+    if (!body) return [];
+
+    // A <br> inside a block is kept as MARK so the Python side can
+    // see where the page broke a line (some <p>s hold several award
+    // paragraphs separated only by <br>s). `text` is the block with
+    // each MARK read as a space, exactly as before; `lines` is the
+    // block cut at its MARKs.
+    const MARK = '\\uE000';
+    function plain(s) { return s.split(MARK).join(' ').replace(/\\s+/g, ' ').trim(); }
+    function lines(s) { return s.split(MARK).map(x => x.replace(/\\s+/g, ' ').trim()).filter(x => x); }
+
+    function collectInline(node) {
+        // Recursively flattens an element's text plus whatever of
+        // it is nested under strong/b (bold) or em/i (italic).
+        let text = '', bold = '', em = '';
+        for (const child of node.childNodes) {
+            if (child.nodeType === Node.TEXT_NODE) {
+                text += child.textContent;
+            } else if (child.nodeType !== 1) {
+                continue; // comments, etc.
+            } else if (child.tagName === 'STYLE' || child.tagName === 'SCRIPT') {
+                continue;
+            } else if (child.tagName === 'BR') {
+                text += MARK;
+            } else {
+                const sub = collectInline(child);
+                text += sub.text;
+                bold += (child.tagName === 'STRONG' || child.tagName === 'B') ? sub.text : sub.bold;
+                em += (child.tagName === 'EM' || child.tagName === 'I') ? sub.text : sub.em;
+            }
+        }
+        return {text, bold, em};
+    }
+
+    function asBlock(node) {
+        const r = collectInline(node);
+        const text = plain(r.text);
+        if (!text) return null;
+        return {
+            text,
+            lines: lines(r.text),
+            boldText: plain(r.bold),
+            emText: plain(r.em),
+        };
+    }
+
+    const blocks = [];
+
+    function walk(container) {
+        let bufText = '', bufBold = '', bufEm = '';
+        function pushBuf() {
+            const t = plain(bufText);
+            if (t) blocks.push({
+                text: t,
+                lines: lines(bufText),
+                boldText: plain(bufBold),
+                emText: plain(bufEm),
+            });
+            bufText = ''; bufBold = ''; bufEm = '';
+        }
+
+        for (const node of container.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE) {
+                bufText += node.textContent;
+            } else if (node.nodeType !== 1) {
+                continue; // comments, etc.
+            } else if (node.tagName === 'STYLE' || node.tagName === 'SCRIPT') {
+                continue;
+            } else if (node.tagName === 'BR') {
+                pushBuf();
+            } else if (node.tagName === 'P') {
+                pushBuf();
+                const b = asBlock(node);
+                if (b) blocks.push(b);
+            } else if (node.tagName === 'DIV') {
+                pushBuf();
+                if (node.querySelector('p, div')) {
+                    walk(node); // transparent wrapper
+                } else {
+                    const b = asBlock(node);
+                    if (b) blocks.push(b);
+                }
+            } else {
+                const r = collectInline(node);
+                bufText += r.text;
+                bufBold += (node.tagName === 'STRONG' || node.tagName === 'B') ? r.text : r.bold;
+                bufEm += (node.tagName === 'EM' || node.tagName === 'I') ? r.text : r.em;
+            }
+        }
+        pushBuf();
+    }
+
+    walk(body);
+
+    return blocks.map(b => ({
+        text: b.text,
+        lines: b.lines,
+        isHeader: b.boldText.length > 0 && b.boldText === b.text,
+        isNote: b.emText.length > 0 && b.emText === b.text,
+    }));
+}"""
+
+
 def scrape_article(page, url, title, known_agencies):
     page.goto(url, wait_until="domcontentloaded", timeout=30000)
     body_text = page.evaluate("() => document.body.innerText")
     if "currently unavailable" in body_text or "an error has occurred" in body_text.lower():
         raise ArticleUnavailable(url)
-    art_date = parse_date_from_url(url)
-    paras = page.evaluate(
-        """() => {
-            // Paragraph markup drifts across the archive: modern articles
-            // wrap every award in its own <p>; some 2019-era articles wrap
-            // each award in a <div> instead, or wrap only the headers in a
-            // <div> and leave the award text as bare text nodes separated
-            // by <br> with no wrapping element at all; some 2017-era
-            // articles (raw Word-paste HTML, complete with MSO conditional
-            // comments and <style> blocks) wrap the ENTIRE article body in
-            // one extra <div>, itself containing normal <p> tags. A single
-            // fixed selector can't cover all of that, so this walks
-            // div.body's child nodes and reconstructs blocks by splitting
-            // on <br>, on <p> boundaries (always a leaf block), and on
-            // <div> boundaries -- but a <div> is only treated as a leaf
-            // block if it has no nested <p>/<div> of its own; if it does,
-            // it's a transparent wrapper and gets walked the same way as
-            // div.body itself. <style>/<script> content and comments are
-            // skipped outright so raw CSS/JS source never leaks in as text.
-            const body = document.querySelector('div.body');
-            if (!body) return [];
-
-            function collectInline(node) {
-                // Recursively flattens an element's text plus whatever of
-                // it is nested under strong/b (bold) or em/i (italic).
-                let text = '', bold = '', em = '';
-                for (const child of node.childNodes) {
-                    if (child.nodeType === Node.TEXT_NODE) {
-                        text += child.textContent;
-                    } else if (child.nodeType !== 1) {
-                        continue; // comments, etc.
-                    } else if (child.tagName === 'STYLE' || child.tagName === 'SCRIPT') {
-                        continue;
-                    } else if (child.tagName === 'BR') {
-                        text += ' ';
-                    } else {
-                        const sub = collectInline(child);
-                        text += sub.text;
-                        bold += (child.tagName === 'STRONG' || child.tagName === 'B') ? sub.text : sub.bold;
-                        em += (child.tagName === 'EM' || child.tagName === 'I') ? sub.text : sub.em;
-                    }
-                }
-                return {text, bold, em};
-            }
-
-            function asBlock(node) {
-                const r = collectInline(node);
-                const text = r.text.replace(/\\s+/g, ' ').trim();
-                if (!text) return null;
-                return {
-                    text,
-                    boldText: r.bold.replace(/\\s+/g, ' ').trim(),
-                    emText: r.em.replace(/\\s+/g, ' ').trim(),
-                };
-            }
-
-            const blocks = [];
-
-            function walk(container) {
-                let bufText = '', bufBold = '', bufEm = '';
-                function pushBuf() {
-                    const t = bufText.replace(/\\s+/g, ' ').trim();
-                    if (t) blocks.push({
-                        text: t,
-                        boldText: bufBold.replace(/\\s+/g, ' ').trim(),
-                        emText: bufEm.replace(/\\s+/g, ' ').trim(),
-                    });
-                    bufText = ''; bufBold = ''; bufEm = '';
-                }
-
-                for (const node of container.childNodes) {
-                    if (node.nodeType === Node.TEXT_NODE) {
-                        bufText += node.textContent;
-                    } else if (node.nodeType !== 1) {
-                        continue; // comments, etc.
-                    } else if (node.tagName === 'STYLE' || node.tagName === 'SCRIPT') {
-                        continue;
-                    } else if (node.tagName === 'BR') {
-                        pushBuf();
-                    } else if (node.tagName === 'P') {
-                        pushBuf();
-                        const b = asBlock(node);
-                        if (b) blocks.push(b);
-                    } else if (node.tagName === 'DIV') {
-                        pushBuf();
-                        if (node.querySelector('p, div')) {
-                            walk(node); // transparent wrapper
-                        } else {
-                            const b = asBlock(node);
-                            if (b) blocks.push(b);
-                        }
-                    } else {
-                        const r = collectInline(node);
-                        bufText += r.text;
-                        bufBold += (node.tagName === 'STRONG' || node.tagName === 'B') ? r.text : r.bold;
-                        bufEm += (node.tagName === 'EM' || node.tagName === 'I') ? r.text : r.em;
-                    }
-                }
-                pushBuf();
-            }
-
-            walk(body);
-
-            return blocks.map(b => ({
-                text: b.text,
-                isHeader: b.boldText.length > 0 && b.boldText === b.text,
-                isNote: b.emText.length > 0 && b.emText === b.text,
-            }));
-        }"""
-    )
+    paras = page.evaluate(PARAS_JS)
     if not paras:
         # Nothing under div.body at all -- almost certainly a fetch that
         # raced the page still rendering, not a genuinely contentless
@@ -393,6 +408,12 @@ def scrape_article(page, url, title, known_agencies):
         # as a failure so the caller retries it instead of silently
         # recording 0 rows and marking it done forever.
         raise RuntimeError(f"no paragraphs found in div.body for {url}")
+    return rows_from_paras(paras, url, title, known_agencies)
+
+
+def rows_from_paras(paras, url, title, known_agencies):
+    """Dataset rows from an article's blocks (PARAS_JS output)."""
+    art_date = parse_date_from_url(url)
     rows = []
     agency = None
     idx = 0
@@ -408,19 +429,71 @@ def scrape_article(page, url, title, known_agencies):
             continue
         if not text or p["isNote"] or is_footnote(text):
             continue
-        rows.append(
-            {
-                "date": art_date.isoformat() if art_date else None,
-                "agency": agency,
-                "text": text,
-                "link": url,
-                "article_title": title,
-                "row_index": idx,
-                "scraped_at": now,
-            }
-        )
-        idx += 1
+        for kind, unit in block_units(p.get("lines") or [text], known_agencies):
+            if kind == "header":
+                agency = unit
+                continue
+            if kind == "footnote":
+                continue
+            rows.append(
+                {
+                    "date": art_date.isoformat() if art_date else None,
+                    "agency": agency,
+                    "text": unit,
+                    "link": url,
+                    "article_title": title,
+                    "row_index": idx,
+                    "scraped_at": now,
+                }
+            )
+            idx += 1
     return rows
+
+
+# Some <p>s hold several award paragraphs separated only by <br>s (the
+# Sept. 30, 2026 Air Force section is one <p> with 19 awards in it), and
+# occasionally an agency header or the "*Small business" legend too. Before
+# 2026-11 the scraper read each such <p> as one row. block_units() cuts a
+# block at its <br>s (PARAS_JS's `lines`) and decides what each line is:
+#   header   -- a short known agency name ("ARMY"): changes the agency
+#   footnote -- the "*Small business" legend: dropped, as everywhere else
+#   text     -- an award paragraph, or the continuation of the one before it
+# A line continues the previous paragraph unless that paragraph ends a
+# sentence AND the line itself opens an award: a CORRECTION/UPDATE/NOTE tag,
+# a "Company, City, State" opening, or a dollar figure with an award verb.
+# So "Awarded Sept. 15, 2017" or "The information contained in the
+# announcement is unclassified." on their own line stay with their award.
+_TAG_OPEN_RE = re.compile(r"^\W*(correction|corection|correcton|update|udpate|note|modification)\s*:", re.I)
+_AMOUNT_RE = re.compile(r"\$\s?\d")
+_AWARD_VERB_RE = re.compile(r"\b(awarded|compete|share|added as an? awardee)\b", re.I)
+_SENTENCE_END_RE = re.compile(r"[.)\]\"\u201d'\u2019:;]\s*$")
+
+
+def opens_award(line):
+    if _TAG_OPEN_RE.match(line):
+        return True
+    if extract_company_place(line)[0]:
+        return True
+    return bool(_AMOUNT_RE.search(line) and _AWARD_VERB_RE.search(line))
+
+
+def block_units(lines, known_agencies):
+    """[(kind, text)] for one block's <br>-separated lines; see above. A
+    block with no <br> comes back as one "text" unit, unchanged."""
+    if len(lines) <= 1:
+        return [("text", lines[0])] if lines else []
+    units = []
+    for line in lines:
+        if looks_like_bare_header(line) and line.strip().upper() in known_agencies:
+            units.append(["header", line])
+        elif is_footnote(line):
+            units.append(["footnote", line])
+        elif (units and units[-1][0] == "text"
+              and not (_SENTENCE_END_RE.search(units[-1][1]) and opens_award(line))):
+            units[-1][1] += " " + line
+        else:
+            units.append(["text", line])
+    return [tuple(u) for u in units]
 
 
 def push_shard(rows, shard_num, dry_run):

@@ -37,28 +37,13 @@ def last_full_week(today: dt.date) -> dt.date:
 
 
 def _rows(df: pd.DataFrame) -> pd.DataFrame:
-    """One row per award paragraph. A few dataset rows hold several paragraphs run together; those are split
-    (parse.split_awards), with company and place re-extracted for the pieces after the first. `seg` numbers the
-    pieces within a dataset row (0 for the row itself)."""
-    from fields import extract_company_place
+    """One row per award paragraph, as the dataset has them. (Until 2026-11 some dataset rows held several award
+    paragraphs run together and this split them; the scraper now does that, and the published rows were repaired
+    by scripts/split_merged_rows.py.) `seg` is always 0; it stays in the output so the facts file keeps its shape."""
     d = df.copy()
     d["day"] = pd.to_datetime(d["date"]).dt.date
     d["text"] = d["text"].fillna("")
     d["seg"] = 0
-    pieces = d["text"].map(parse.split_awards)
-    multi = pieces.map(len) > 1
-    if multi.any():
-        extra = []
-        for idx in d.index[multi]:
-            segs = pieces[idx]
-            d.at[idx, "text"] = segs[0]
-            for j, t in enumerate(segs[1:], start=1):
-                r = d.loc[idx].to_dict()
-                r["company"], r["place"] = extract_company_place(t)
-                r["text"], r["seg"] = t, j
-                extra.append(r)
-        d = pd.concat([d, pd.DataFrame(extra)], ignore_index=True)
-        d = d.sort_values(["day", "row_index", "seg"], kind="stable").reset_index(drop=True)
     d["tagged"] = d["text"].map(parse.is_tagged)
     return d
 

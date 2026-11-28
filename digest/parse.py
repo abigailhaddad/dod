@@ -304,29 +304,3 @@ def word_prefixes(key: str) -> list[str]:
     """'huntington ingalls industries mission technologies' -> 'huntington', 'huntington ingalls', ..."""
     w = key.split()
     return [" ".join(w[:i]) for i in range(1, len(w))]
-
-
-
-# A few rows hold several award paragraphs run together (the page's markup didn't separate them). Each award
-# paragraph ends with "... is the contracting activity (ID)." and sometimes "(Awarded Sept. 30, 2026)".
-_SPLIT_RE = re.compile(r"contracting activity[^.]{0,100}\.(?:\s*\((?:awarded|award date)[^)]{0,40}\)\.?)?\s+(?=[A-Z])",
-                       re.I)
-
-
-def split_awards(text: str) -> list[str]:
-    """The award paragraphs in one row: usually just [text]. A piece is split off only if it has its own dollar
-    figure and award verb; otherwise it stays with the paragraph before it."""
-    pieces, start = [], 0
-    for m in _SPLIT_RE.finditer(text or ""):
-        pieces.append(text[start:m.end()].strip())
-        start = m.end()
-    pieces.append((text or "")[start:].strip())
-    out = []
-    for p in pieces:
-        if not p:
-            continue
-        if out and not (AMOUNT_RE.search(p) and re.search(r"\bawarded\b|\bcompete\b", p, re.I)):
-            out[-1] = out[-1] + " " + p
-        else:
-            out.append(p)
-    return out or [text]

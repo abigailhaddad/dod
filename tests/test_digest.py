@@ -33,18 +33,6 @@ DATE_FIX = ("CORRECTION: The contract announced on Aug. 26, 2024, for BAE System
             "Rockville, Maryland (FA8251-24-D-0011), was not awarded on that date. The correct award date is Sept. 10, 2024.")
 
 
-def test_split_awards():
-    two = ("Acme Corp., Dayton, Ohio, was awarded a $10,000,000 contract for parts. Air Force Life Cycle Management "
-           "Center, Wright-Patterson Air Force Base, Ohio, is the contracting activity (FA8601-26-D-0002). "
-           "(Awarded on Jan. 21, 2026). Beta LLC, Austin, Texas, has been awarded a $12,000,000 contract for tools. "
-           "Robins Air Force Base, Georgia, is the contracting activity.")
-    segs = parse.split_awards(two)
-    assert len(segs) == 2 and segs[1].startswith("Beta LLC") and segs[0].endswith("(Awarded on Jan. 21, 2026).")
-    one = ("Acme Corp. was awarded a $10,000,000 contract. Robins Air Force Base is the contracting activity. "
-           "Work will be performed in Georgia.")
-    assert parse.split_awards(one) == [one]   # no dollar figure and award verb after the split: kept together
-
-
 def test_amounts():
     assert [a[0] for a in parse.amounts("$1,234,567 and $33,718,966.88. and $45 million and $1.2 billion")] == \
         [1234567, 33718966.88, 45e6, 1.2e9]

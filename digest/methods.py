@@ -22,9 +22,7 @@ ceiling or maximum (common for indefinite-delivery contracts, where actual order
 value, a combined ceiling shared by several companies, or the cumulative value of a contract after a \
 modification. Each figure in the email says which, in plain words chosen by code from the words around it, and \
 quotes the phrase it came from. Later figures in a paragraph (obligated funds, options, earlier totals) are not \
-used. Paragraphs that start with CORRECTION, UPDATE or NOTE are not counted as awards. A few rows of the dataset \
-hold several award paragraphs run together; the email splits them after each "... is the contracting activity" \
-sentence and counts each piece that has its own dollar figure as an award.
+used. Paragraphs that start with CORRECTION, UPDATE or NOTE are not counted as awards.
 
 Corrections: an award is matched to a later correction when the correction names the award's announcement date \
 and also its first dollar figure, one of its contract numbers, or its company. A correction that says the award was \

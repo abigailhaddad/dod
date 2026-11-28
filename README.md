@@ -79,7 +79,9 @@ python3 build_web_data.py   # tests/test_company_consistency.py reads its output
 pytest tests/
 ```
 
-`tests/test_health.py` and `tests/test_scrape_exit.py` cover when a scrape run
+`tests/test_scrape_split.py` covers award paragraphs that share one `<p>`
+(split at `<br>`s into one row each; the real Sept. 30, 2026 Air Force
+section is the fixture). `tests/test_health.py` and `tests/test_scrape_exit.py` cover when a scrape run
 fails loudly (see `health.py`); they need no network. `tests/test_fields.py` is unit tests for `extract_company_place` -- one per
 real edge case that broke it (small-business asterisks, "D.C." followed by
 punctuation, CORRECTION/UPDATE preambles, multi-awardee lists). 

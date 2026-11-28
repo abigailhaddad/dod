@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Shared with split_merged_rows.yml so two runs never write the dataset at once.
+concurrency:
+  group: dataset-write
+  cancel-in-progress: false
+
 jobs:
   scrape-and-deploy:
     runs-on: ubuntu-latest

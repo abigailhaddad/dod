@@ -31,16 +31,9 @@ def main() -> int:
     first = ws - dt.timedelta(weeks=8)
     con = duckdb.connect()
     con.execute(f"create view t as select * from read_parquet('{a.parquet}')")
-    # Rows holding several award paragraphs run together are cut after each "... is the contracting activity (ID)."
-    # sentence; pieces with no dollar figure are dropped.
-    con.execute(r"""create view pieces as select date, agency, company, link, row_index, piece_no, piece as text from (
-        select *, unnest(string_split(regexp_replace(coalesce(text, ''),
-            '(?i)(contracting activity[^.]{0,100}\.(\s*\((awarded|award date)[^)]{0,40}\)\.?)?)\s+([A-Z])',
-            '\1<<SPLIT>>\4', 'g'), '<<SPLIT>>')) piece,
-            generate_subscripts(string_split(regexp_replace(coalesce(text, ''),
-            '(?i)(contracting activity[^.]{0,100}\.(\s*\((awarded|award date)[^)]{0,40}\)\.?)?)\s+([A-Z])',
-            '\1<<SPLIT>>\4', 'g'), '<<SPLIT>>'), 1) - 1 piece_no
-        from t)""")
+    # One dataset row is one award paragraph (the scraper splits <br>-separated paragraphs since 2026-11), so
+    # piece_no is always 0; it matches the digest's `seg`.
+    con.execute("create view pieces as select date, agency, company, link, row_index, 0 piece_no, coalesce(text, '') text from t")
     con.execute(f"""create view aw as select date, regexp_replace(regexp_replace(upper(trim(agency)), '^UNITED STATES ', 'U.S. '), '^U[.]S ', 'U.S. ') ag, company, link, row_index, piece_no, text,
         try_cast(regexp_replace(regexp_extract(text, '{FIRST_DOLLAR}', 1), '[, ]', '', 'g') as double) amt
         from pieces where not regexp_matches(text, '{TAG}') and regexp_matches(text, '[$]\\s?[0-9]')""")
