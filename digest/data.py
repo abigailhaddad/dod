@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 from pathlib import Path
 
 import pandas as pd
 
 REPO_ID = "abigailhaddad/dod-daily-contracts"
 COLS = ["date", "agency", "company", "place", "text", "link", "article_title", "row_index"]
+# Written by scrape.py on every run: the articles in its window it could not download (see scrape.failed_record).
+FAILED_FILE = "state/failed_articles.json"
 
 
 def snapshot(cache: Path, repo_id: str = REPO_ID) -> tuple[pd.DataFrame, dict]:
@@ -24,9 +27,19 @@ def snapshot(cache: Path, repo_id: str = REPO_ID) -> tuple[pd.DataFrame, dict]:
         p = hf_hub_download(repo_id, f, repo_type="dataset", revision=info.sha, cache_dir=str(cache))
         frames.append(pd.read_parquet(p, columns=COLS))
     df = pd.concat(frames, ignore_index=True)
+    failed = None
+    if any(s.rfilename == FAILED_FILE for s in info.siblings):
+        p = hf_hub_download(repo_id, FAILED_FILE, repo_type="dataset", revision=info.sha, cache_dir=str(cache))
+        failed = json.loads(Path(p).read_text())
     meta = {"repo": repo_id, "sha": info.sha, "last_modified": info.last_modified.isoformat(), "files": files,
-            "rows": len(df)}
+            "rows": len(df), "failed_articles": failed}
     return df, meta
+
+
+def load_local_failed(path: Path) -> dict | None:
+    """failed_articles.json from a local folder (as scrape.py writes it to data/), or None if there isn't one."""
+    p = Path(path) / "failed_articles.json"
+    return json.loads(p.read_text()) if p.exists() else None
 
 
 def load_local(path: Path) -> pd.DataFrame:

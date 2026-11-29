@@ -38,7 +38,15 @@ def url(d):
 
 
 @pytest.fixture
-def run(monkeypatch):
+def saved(monkeypatch):
+    """The failed-download records scrape.main() saved."""
+    out = []
+    monkeypatch.setattr(scrape, "save_failed", lambda record, dry: out.append(record))
+    return out
+
+
+@pytest.fixture
+def run(monkeypatch, saved):
     def _run(listing, seen=(), article=None):
         monkeypatch.setattr(sys, "argv", ["scrape.py", "--days-back", "10", "--dry-run"])
         monkeypatch.setattr(scrape, "sync_playwright", lambda: FakePW())
@@ -88,3 +96,36 @@ def test_empty_first_listing_page_exits_nonzero(run):
 def test_new_article_with_rows_returns_normally(run):
     row = {"text": "ACME, Austin, Texas, was awarded $1 contract."}
     run(today_listing(), article=lambda *a, **k: [row])
+
+
+def test_unavailable_article_is_recorded(run, saved):
+    """An article war.gov says is unavailable is written to the failed-download record (date and URL), which the
+    weekly email reads; before, it was only counted and then aged out of the window unnoticed."""
+    def unavailable(page, href, *a, **k):
+        raise scrape.ArticleUnavailable(href)
+
+    listing = today_listing()
+    run(listing, seen=(), article=unavailable)   # unavailable alone doesn't fail the run
+    assert len(saved) == 1
+    rec = saved[0]
+    assert rec["listing_complete"] is True
+    assert rec["failed"] == [{"date": date.today().isoformat(), "url": listing[0]["href"], "kind": "unavailable",
+                              "error": listing[0]["href"]}]
+
+
+def test_record_saved_even_when_run_fails_and_empty_when_all_ok(run, saved):
+    def boom(*a, **k):
+        raise RuntimeError("no paragraphs found in div.body")
+
+    with pytest.raises(SystemExit):
+        run(today_listing(), article=boom)
+    assert [f["kind"] for f in saved[-1]["failed"]] == ["error"]
+    run(today_listing(), article=lambda *a, **k: [{"text": "ACME, Austin, Texas, was awarded $1 contract."}])
+    assert saved[-1]["failed"] == []
+
+
+def test_failed_record_shape():
+    from datetime import datetime, timezone
+    rec = scrape.failed_record([], date(2026, 11, 20), False, now=datetime(2026, 11, 30, 21, tzinfo=timezone.utc))
+    assert rec == {"checked_at": "2026-11-30T21:00:00+00:00", "window_start": "2026-11-20",
+                   "listing_complete": False, "failed": []}

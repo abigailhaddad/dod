@@ -3,8 +3,9 @@
 #
 # Scheduled Thursdays 14:00 UTC for the previous Monday-Sunday week. A scheduled run SENDS only when the repository
 # variable SEND_ENABLED is "true"; otherwise it saves a draft. Even then, digest/run.py saves a draft instead of
-# sending if the dataset wasn't updated in the past 48 hours or has no announcements dated after the week, and
-# never sends a week twice (posts/dod/ and topic-mail's edition check).
+# sending if the dataset wasn't updated in the past 48 hours, has no announcements dated after the week, or the daily
+# scrape's state/failed_articles.json (on the dataset) lists an article dated in the week that it still can't
+# download, and never sends a week twice (posts/dod/ and topic-mail's edition check).
 #
 # Secrets: BUTTONDOWN_API_KEY (draft/send); PREVIEW_TO (example runs only: the address that gets the test copy).
 name: Weekly email

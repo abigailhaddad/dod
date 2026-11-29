@@ -35,6 +35,7 @@ Settings > Secrets and variables > Actions.
 - The likeliest cause is war.gov changing its page layout. The scraper reads `div.body` in each article.
 - war.gov refuses plain HTTP clients, so the scraper drives a real Chrome window. The workflow runs it under `xvfb-run`.
 - A missed day fixes itself within 10 days. For a longer gap, run `python3 scrape.py --days-back 60` locally.
+- Each scrape run writes `state/failed_articles.json` to the dataset: the articles in its 10-day window it listed but could not download (war.gov's "currently unavailable" page, or a parse error). The weekly email reads it and holds a scheduled send (saves a draft, exits 3, opens an issue) while any article dated in the email's week is on that list, and also when the record is missing, over 48 hours old, or from a run whose listing stopped early. If war.gov has taken an article down for good, send the saved draft from Buttondown by hand.
 
 ## Where to look
 

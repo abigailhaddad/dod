@@ -5,6 +5,7 @@ __pycache__/
 data/*.parquet
 data/seen_articles.json
 data/known_agencies.json
+data/failed_articles.json
 .playwright-mcp/
 .claude/
 scrape*.log

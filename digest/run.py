@@ -6,8 +6,10 @@
 --week is the Monday the week starts (default: the last full week before today, US Eastern). --mode dry-run writes
 out/ only; draft saves a checked Buttondown draft; send sends to the topic's subscribers. A send is refused for an
 --example, for any week but the last full one, and for a week already in posts/dod/. If the dataset wasn't updated
-in the past MAX_AGE_HOURS hours, or has no announcements dated after the week, a send becomes a draft, the log
-says why, and the run exits 3 (topic_mail.HELD_EXIT) so the scheduled run goes red. If any check in render.check() fails, nothing is saved or sent.
+in the past MAX_AGE_HOURS hours, or has no announcements dated after the week, or the scrape still can't download an
+article dated in the week (unresolved(), from the scrape's state/failed_articles.json), a send becomes a draft, the
+log says why, and the run exits 3 (topic_mail.HELD_EXIT) so the scheduled run goes red. A dry run or draft only logs
+the same warnings. If any check in render.check() fails, nothing is saved or sent.
 """
 from __future__ import annotations
 
@@ -41,6 +43,34 @@ def freshness(f: dict, meta: dict, now: dt.datetime | None = None) -> list[str]:
     if f["data_through"] <= f["week_end"]:
         problems.append(f"no announcements dated after the week (data through {f['data_through']})")
     return problems
+
+
+def unresolved(f: dict, record: dict | None, now: dt.datetime | None = None) -> list[str]:
+    """Reasons the week may be missing announcements the scrape knows about but couldn't download. `record` is
+    scrape.py's failed_articles.json at the same dataset revision: what its latest run listed in its window and
+    could not download. Without this, an article that keeps failing just ages out of the daily scrape's window
+    and the email goes out with that day missing.
+
+    Also a reason: no record at all, a record older than MAX_AGE_HOURS (the scrape hasn't finished a run since),
+    a latest run whose window didn't reach back to the week's Monday, or whose listing stopped early."""
+    if record is None:
+        return [f"no record of the scrape's failed downloads ({data.FAILED_FILE}), so it can't be told whether "
+                "any article in the week failed to download"]
+    out = []
+    age = data.age_hours(record["checked_at"], now)
+    if age > MAX_AGE_HOURS:
+        out.append(f"the scrape's failed-download record is from {record['checked_at']} ({round(age)} hours ago, "
+                   f"over {MAX_AGE_HOURS})")
+    if record["window_start"] > f["week"]:
+        out.append(f"the latest scrape only looked back to {record['window_start']}, after the week's start "
+                   f"{f['week']}")
+    if not record.get("listing_complete", False):
+        out.append("the latest scrape's article listing stopped early, so some articles were never checked")
+    for a in record.get("failed", []):
+        if a.get("date") is None or f["week"] <= a["date"] <= f["week_end"]:
+            out.append(f"article dated {a.get('date') or 'unknown'} still can't be downloaded "
+                       f"({a.get('kind')}): {a['url']}")
+    return out
 
 
 def _strip(f: dict) -> dict:
@@ -82,7 +112,7 @@ def main(argv=None) -> int:
         ap.error(f"refusing to send {week}: only the newest full week ({newest}), not yet posted, is ever sent")
 
     if a.local:
-        df, meta = data.load_local(a.local), {"local": str(a.local)}
+        df, meta = data.load_local(a.local), {"local": str(a.local), "failed_articles": data.load_local_failed(a.local)}
     else:
         df, meta = data.snapshot(a.cache)
     log({"week": week, "data": meta})
@@ -102,8 +132,11 @@ def main(argv=None) -> int:
         log({"nothing_to_send": "no awards in the week"})
         return 0
     held = False   # a held send saves a draft and then fails the run, so someone notices
+    missing = unresolved(f, meta.get("failed_articles"))
+    if missing:
+        log({"UNRESOLVED DOWNLOADS": missing})
     if a.mode == "send":
-        fp = freshness(f, meta)
+        fp = freshness(f, meta) + missing
         if fp:
             log({"NOT SENDING, saving a draft instead": fp})
             a.mode = "draft"
@@ -118,7 +151,8 @@ def main(argv=None) -> int:
             p = posts.write_post(a.root, TOPIC, SLUG, week.isoformat(), subj, text)
             log({"post": str(p)})
     if held:
-        log({"HELD": "the scheduled send was saved as a draft because the data is stale; failing the run"})
+        log({"HELD": "the scheduled send was saved as a draft because the data is stale or incomplete (reasons above); "
+                     "failing the run"})
         return HELD_EXIT
     return 0
 

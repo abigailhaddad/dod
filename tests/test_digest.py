@@ -215,14 +215,26 @@ def test_methods_hard_codes_nothing():
     assert not checks.methods_problems(ROOT / "methods" / "dod.md", forbidden=checks.rule_strings(METHODS_RULES))
 
 
-def _fake_run(monkeypatch, stale):
+def _record(failed=(), hours_ago=2, window_start="2026-11-01", listing_complete=True):
+    """A scrape failed_articles.json record checked `hours_ago` hours ago."""
+    now = dt.datetime.now(dt.timezone.utc)
+    return {"checked_at": (now - dt.timedelta(hours=hours_ago)).isoformat(timespec="seconds"),
+            "window_start": window_start, "listing_complete": listing_complete, "failed": list(failed)}
+
+
+ART = "https://www.war.gov/News/Contracts/Contract/Article/9/contracts-for-nov-20-2026/"
+
+
+def _fake_run(monkeypatch, stale, record=None):
     """digest.run.main with the dataset, facts and email replaced by stand-ins; returns the run module and the
-    modes topic-mail was called with."""
+    modes topic-mail was called with. `record` is the scrape's failed-download record (default: a clean one)."""
     import types
     from digest import run
     f = {"lead": {"company": "X"}, "largest": [], "withdrawn": [], "new_names": [], "flagged": [], "awards_in_week": 1,
-         "new_names_total": 0, "near_names": [], "moves_all": [], "missing_weekdays": []}
-    monkeypatch.setattr(run.data, "snapshot", lambda cache: (None, {}))
+         "new_names_total": 0, "near_names": [], "moves_all": [], "missing_weekdays": [],
+         "week": "2026-11-16", "week_end": "2026-11-22"}
+    meta = {"failed_articles": _record() if record is None else record}
+    monkeypatch.setattr(run.data, "snapshot", lambda cache: (None, meta))
     monkeypatch.setattr(run.facts, "compute", lambda df, week, meta: f)
     monkeypatch.setattr(run.render, "subject", lambda f: "S")
     monkeypatch.setattr(run.render, "body", lambda f: "B")
@@ -253,6 +265,47 @@ def test_draft_dry_run_and_fresh_send_stay_green(monkeypatch, tmp_path):
     run, modes = _fake_run(monkeypatch, stale=False)
     assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
     assert modes == ["send"]
+
+
+WEEK = {"week": "2026-11-16", "week_end": "2026-11-22"}
+
+
+def test_unresolved_names_failed_articles_in_the_week_only():
+    """An article the scrape still can't download, dated inside the week, is a reason (with its date and URL);
+    one dated outside the week is not."""
+    from digest import run
+    inside = {"date": "2026-11-20", "url": ART, "kind": "unavailable", "error": "x"}
+    outside = {"date": "2026-11-24", "url": ART.replace("nov-20", "nov-24"), "kind": "error", "error": "x"}
+    reasons = run.unresolved(WEEK, _record([inside, outside]))
+    assert len(reasons) == 1 and "2026-11-20" in reasons[0] and ART in reasons[0]
+    assert run.unresolved(WEEK, _record([outside])) == []
+    assert run.unresolved(WEEK, _record()) == []
+    assert len(run.unresolved(WEEK, _record([{"date": None, "url": ART, "kind": "error"}]))) == 1
+
+
+def test_unresolved_when_the_record_cannot_vouch_for_the_week():
+    from digest import run
+    assert run.unresolved(WEEK, None)                                     # no record at all
+    assert run.unresolved(WEEK, _record(hours_ago=run.MAX_AGE_HOURS + 1))   # scrape hasn't finished a run since
+    assert run.unresolved(WEEK, _record(window_start="2026-11-18"))       # window didn't reach the Monday
+    assert run.unresolved(WEEK, _record(listing_complete=False))          # listing stopped early
+
+
+def test_failed_download_in_week_holds_send(monkeypatch, tmp_path, capsys):
+    """Fresh data but an article in the week still failing: the send becomes a draft, the run exits 3 and the log
+    names the article. A draft or dry run with the same record stays green and only warns."""
+    rec = _record([{"date": "2026-11-20", "url": ART, "kind": "unavailable", "error": "x"}])
+    run, modes = _fake_run(monkeypatch, stale=False, record=rec)
+    assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 3
+    assert modes == ["draft"]
+    err = capsys.readouterr().err
+    assert "HELD" in err and ART in err and "2026-11-20" in err
+    run, modes = _fake_run(monkeypatch, stale=False, record=rec)
+    assert run.main(["--mode", "draft", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
+    assert run.main(["--mode", "dry-run", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
+    assert modes == ["draft"]
+    err = capsys.readouterr().err
+    assert "UNRESOLVED DOWNLOADS" in err and ART in err and "HELD" not in err
 
 
 def test_weekly_workflow_uses_topic_mail():

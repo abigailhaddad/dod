@@ -56,6 +56,11 @@ SHARD_SIZE = 20_000
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 SEEN_PATH = DATA_DIR / "seen_articles.json"
+# Articles this run listed inside its window but could not download, written every run and uploaded to the dataset
+# repo beside data/ (STATE_IN_REPO). The weekly email (digest/run.py) reads it: an article that keeps failing would
+# otherwise just age out of the --days-back window, leaving a day missing with nothing red anywhere.
+FAILED_PATH = DATA_DIR / "failed_articles.json"
+STATE_IN_REPO = "state/failed_articles.json"
 
 COLUMNS = ["date", "agency", "text", "link", "article_title", "row_index", "scraped_at"]
 
@@ -537,6 +542,38 @@ def push_shard(rows, shard_num, dry_run):
     print(f"[shard {shard_num:05d}] pushed to {REPO_ID}", file=sys.stderr)
 
 
+def failed_record(failed, cutoff, listing_complete, now=None):
+    """What this run could not download: {checked_at, window_start, listing_complete, failed: [{date, url, kind,
+    error}]}. window_start is the oldest article date the run looked at; listing_complete is False when a listing
+    page gave up, so articles past it were never checked. The list is what is STILL unresolved: articles that were
+    downloaded on an earlier run are in `seen` and never retried, so they never appear here."""
+    now = now or datetime.now(timezone.utc)
+    return {
+        "checked_at": now.isoformat(timespec="seconds"),
+        "window_start": cutoff.isoformat(),
+        "listing_complete": listing_complete,
+        "failed": failed,
+    }
+
+
+def save_failed(record, dry_run):
+    """Write the record locally and (unless dry_run) to the dataset repo at STATE_IN_REPO."""
+    DATA_DIR.mkdir(exist_ok=True)
+    FAILED_PATH.write_text(json.dumps(record, indent=1))
+    if dry_run:
+        return
+    from huggingface_hub import HfApi
+
+    api = HfApi(token=os.environ.get("HF_TOKEN"))
+    hf_retry(
+        api.upload_file,
+        path_or_fileobj=str(FAILED_PATH),
+        path_in_repo=STATE_IN_REPO,
+        repo_id=REPO_ID,
+        repo_type="dataset",
+    )
+
+
 def ensure_repo_and_card(dry_run):
     if dry_run:
         return
@@ -644,6 +681,7 @@ def main():
     recent_keys = load_recent_keys(buffer, shard_num)
     new_count = 0
     stats = RunStats()
+    failed = []   # [{date, url, kind, error}] for articles in the window that could not be downloaded
 
     ensure_repo_and_card(args.dry_run)
 
@@ -689,10 +727,14 @@ def main():
                 except ArticleUnavailable as e:
                     print(f"[article] FAILED {a['href']}: {e}", file=sys.stderr)
                     stats.unavailable += 1
+                    failed.append({"date": d and d.isoformat(), "url": a["href"], "kind": "unavailable",
+                                   "error": str(e)[:300]})
                     continue
                 except Exception as e:
                     print(f"[article] FAILED {a['href']}: {e}", file=sys.stderr)
                     stats.parse_failures += 1
+                    failed.append({"date": d and d.isoformat(), "url": a["href"], "kind": "error",
+                                   "error": str(e)[:300]})
                     continue
 
                 if is_repost(rows, recent_keys):
@@ -731,6 +773,12 @@ def main():
         save_seen(seen)
 
     print(f"Done. {new_count} new articles scraped this run.", file=sys.stderr)
+
+    # Before the health check, so a run that then exits 1 still records what it couldn't download.
+    capped = bool(args.max_articles and new_count >= args.max_articles)   # stopped early on purpose
+    save_failed(failed_record(failed, cutoff, not (stats.listing_gave_up or capped)), args.dry_run)
+    for f in failed:
+        print(f"[still unavailable] {f['date']} {f['url']} ({f['kind']})", file=sys.stderr)
 
     # Shards are already pushed above, so what did succeed is kept. Exit
     # non-zero so the Action goes red and the later steps don't run on a
