@@ -255,3 +255,18 @@ def test_draft_dry_run_and_fresh_send_stay_green(monkeypatch, tmp_path):
     run, modes = _fake_run(monkeypatch, stale=False)
     assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
     assert modes == ["send"]
+
+
+def test_weekly_workflow_notifies_on_failure():
+    """The weekly email workflow opens an issue when the run fails or is cancelled (a held send exits 2, so it
+    counts), but only for scheduled runs and real dispatches, never for example or dry-run dispatches."""
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly_email.yml").read_text())
+    job = wf["jobs"]["notify"]
+    assert job["needs"] == "email"
+    for s in ("always()", "needs.email.result == 'failure'", "needs.email.result == 'cancelled'",
+              "github.event_name == 'schedule'", "!inputs.example", "inputs.mode != 'dry-run'"):
+        assert s in job["if"]
+    assert job["permissions"] == {"issues": "write"}
+    assert "gh issue comment" in job["steps"][0]["run"] and "gh issue create" in job["steps"][0]["run"]
+    assert wf["permissions"] == {"contents": "write"}   # the email job keeps its permission

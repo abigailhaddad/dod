@@ -83,3 +83,21 @@ jobs:
             git fetch origin main && git rebase origin/main || { git rebase --abort; exit 1; }
           done
           exit 1
+
+  # A failed or cancelled run (including a held send, which exits 2) opens an issue, or comments on the open one.
+  # Only scheduled runs and real dispatches (not example, not dry-run) notify, so test dispatches don't open issues.
+  notify:
+    needs: email
+    if: ${{ always() && (needs.email.result == 'failure' || needs.email.result == 'cancelled') && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.example && inputs.mode != 'dry-run')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or comment on issue on failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="DoD weekly email run failed"
+          body="Run ${{ needs.email.result }}: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number -q '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body"; else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
