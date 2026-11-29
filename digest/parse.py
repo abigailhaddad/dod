@@ -164,17 +164,36 @@ def headline(text: str) -> dict | None:
 
 
 def purpose(text: str, after: int, max_words: int = 12) -> str | None:
-    """'for <what>' right after the headline phrase, quoted from the text, or None."""
-    m = re.compile(r"\sfor\s").search(text, after, after + 220)
+    """'for <what>' right after the headline phrase and in the same sentence, quoted from the text, or None.
+    It runs to a semicolon or 'at', 'in', 'with', 'under' or 'through' (not counting what is inside parentheses),
+    else to the sentence end. Parentheticals (contract numbers) become ' … ', as in the phrase; past max_words it is
+    cut and ends with ' …'."""
+    stop = min([x for x in sentence_ends(text) if x > after], default=len(text))
+    m = re.compile(r"\sfor\s").search(text, after, min(after + 220, stop))
     if not m:
         return None
-    rest = text[m.end():]
-    end = re.search(r"\.\s|\.$|,|;|\(|\s(?:at|in|with|under|through)\s", rest)
+    rest = text[m.end():stop].rstrip().rstrip(".")
+    masked = PAREN_RE.sub(lambda p: " " * len(p.group()), rest)  # same positions, parentheticals blanked
+    end = re.search(r";|\(|\s(?:at|in|with|under|through)\s", masked)
     seg = rest[:end.start()] if end else rest
-    words = seg.split()
-    if not words or len(words) > max_words:
-        return None
-    return " ".join(words)
+    words = PAREN_RE.sub(" … ", seg).split()
+    cut = sum(w != "…" for w in words) > max_words
+    if cut:
+        kept, n = [], 0
+        for w in words:
+            n += w != "…"
+            if n > max_words:
+                break
+            kept.append(w)
+        words = kept
+    while words:
+        w = words[-1].rstrip(",")
+        if not w or w == "…" or w.lower() in {"and", "or", "of", "the", "a", "an", "to", "for"}:
+            words.pop()
+        else:
+            words[-1] = w
+            break
+    return " ".join(words) + (" …" if cut else "") if words else None
 
 
 def is_multi(text: str, company: str | None) -> bool:

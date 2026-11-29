@@ -14,6 +14,7 @@ from .text import REPO, TEXT, TOPIC, t
 WEEKDAY = TEXT["weekdays"]
 MONTH = TEXT["months"]
 ACRONYMS = {"U.S.", "DARPA"}
+LINE_PURPOSE_WORDS = 2   # an award line quotes 'for ...' when it has at least this many words (the lead: 3)
 
 
 def money(x: float) -> str:
@@ -83,11 +84,25 @@ def _when(iso: str, after: str) -> str:
     return WEEKDAY[d.weekday()] if 0 < (d - a).days < 7 else day(iso)
 
 
+def _purpose(a: dict, min_words: int) -> str | None:
+    p = a.get("purpose")
+    return p if p and len(p.replace("…", " ").split()) >= min_words else None
+
+
+def _what(a: dict, phrase: bool = True) -> str:
+    """What the figure is, then what is being bought ('for ...', quoted) when the text says so right after the
+    figure; otherwise the quoted phrase the figure came from (or nothing more, phrase=False)."""
+    p = _purpose(a, LINE_PURPOSE_WORDS)
+    if p:
+        return t("what_purpose", kind=a["kind"], purpose=_quote(t("purpose", purpose=p)))
+    return t("what_phrase", kind=a["kind"], phrase=_quote(a["phrase"])) if phrase else a["kind"]
+
+
 def lead(f: dict) -> str:
     a = f["lead"]
     if a is None:
         return t("lead_none")
-    purpose = a["purpose"] if a["purpose"] and len(a["purpose"].split()) >= 3 else None
+    purpose = _purpose(a, 3)
     what = t("lead_amount", amount=money(a["amount"]), combined=t("combined") if a["multi"] else "",
              noun=t("noun_ceiling") if "ceiling" in a["kind"] else t("noun_award"))
     purpose_q = _quote(t("purpose", purpose=purpose)) if purpose else None
@@ -104,8 +119,8 @@ def lead(f: dict) -> str:
 
 
 def award_line(a: dict) -> str:
-    s = t("award_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]), kind=a["kind"],
-          phrase=_quote(a["phrase"]), link=_link(a))
+    s = t("award_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]), what=_what(a),
+          link=_link(a))
     seen = set()
     for c in a.get("corrections", []):
         if not c["withdrawn"] and c["quote"] not in seen:
@@ -115,26 +130,25 @@ def award_line(a: dict) -> str:
 
 
 def bullets(f: dict) -> list[tuple[str, list[str]]]:
-    """(section heading, lines). Sections with nothing in them are left out."""
+    """(section heading, lines). Sections with nothing in them are left out. Each award is in one section only.
+    The lead is under its own heading and isn't repeated here."""
     out = []
     lead_a = f["lead"]
-    if lead_a is not None and not lead_a["withdrawn"]:
-        out.append((t("heading_largest"), [award_line(lead_a)] + [award_line(a) for a in f["largest"]]))
-    elif f["largest"]:
+    if f["largest"]:
         out.append((t("heading_largest"), [award_line(a) for a in f["largest"]]))
     wd = [a for a in f["withdrawn"] if a is not lead_a]
-    if wd or (lead_a is not None and lead_a["withdrawn"]):
+    if wd:
         lines = []
-        for a in f["withdrawn"]:
+        for a in wd:
             c = next(c for c in a["corrections"] if c["withdrawn"])
             lines.append(t("withdrawn_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]),
-                           kind=a["kind"], phrase=_quote(a["phrase"]), link=_link(a), day=day(c["date"]),
-                           quote=_quote(c["quote"]), correction=c["link"]))
+                           what=_what(a), link=_link(a), day=day(c["date"]), quote=_quote(c["quote"]),
+                           correction=c["link"]))
         out.append((t("heading_withdrawn"), lines))
     if f["new_names"]:
         since = dt.date.fromisoformat(f["archive_start"]).year if f["archive_start"] else None
         lines = [t("new_name_line", who=who(a, place=True), agency=agency(a["agency"]), amount=money(a["amount"]),
-                   kind=a["kind"], link=_link(a)) for a in f["new_names"]]
+                   what=_what(a, phrase=False), link=_link(a)) for a in f["new_names"]]
         out.append((t("heading_new_names", since=since), lines))
     if f["moves"]:
         lines = []
@@ -164,7 +178,7 @@ def note(f: dict) -> str | None:
 
 
 def body(f: dict) -> str:
-    parts = [lead(f)]
+    parts = [f"**{t('heading_top')}**\n\n" + lead(f)]
     for head, lines in bullets(f):
         parts.append(f"**{head}**\n\n" + "\n".join(f"- {x}" for x in lines))
     n = note(f)
@@ -203,7 +217,8 @@ def check(f: dict, subj: str, text: str) -> list[str]:
     for m in re.finditer(r"\$[\d.,]+ (?:million|billion)", QUOTE_RE.sub("", text)):
         if m.group() not in allowed:
             problems.append(f"dollar figure not computed: {m.group()}")
-    lead_text = QUOTE_RE.sub("", text.split("\n\n", 1)[0])
+    paras = text.split("\n\n")
+    lead_text = QUOTE_RE.sub("", paras[1] if paras[0] == f"**{t('heading_top')}**" and len(paras) > 1 else paras[0])
     lead_text = re.sub(r"\]\([^)]*\)", "]", lead_text)
     lead_text = re.sub(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\.? \d{1,2}\b", "", lead_text)
     if len(NUM_RE.findall(lead_text)) > 1:

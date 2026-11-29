@@ -68,6 +68,32 @@ def test_multi_flags_purpose():
     assert parse.purpose(MULTI, h["end"]) == "advanced propulsion enterprise work"
 
 
+def test_purpose_skips_parentheses_stays_in_its_sentence_and_cuts_long_ones():
+    h = parse.headline(LETTER)
+    assert parse.purpose(LETTER, h["end"]) == "TRIDENT II … missile production and deployed systems support"
+    # CUMUL's figure ends its sentence; the 'for' in the next sentence is not this award's purpose
+    assert parse.purpose(CUMUL, parse.headline(CUMUL)["end"]) is None
+    long = ("Huntington Ingalls Inc., Newport News, Virginia, is awarded a $20,138,612 modification to a previously "
+            "awarded contract (N0002420C2114) for reactor plant planning yard support for nuclear-powered submarines and "
+            "support yard for the Navy's moored training ships. Work will be performed in Virginia.")
+    assert parse.purpose(long, parse.headline(long)["end"]) == \
+        "reactor plant planning yard support for nuclear-powered submarines and support yard …"
+
+
+def test_award_line_quotes_purpose_or_falls_back_to_phrase():
+    rows = [("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER), ("2026-11-19", "NAVY", "V2X Systems LLC", CUMUL),
+            ("2026-11-19", "NAVY", "Lockheed Martin Corp.", MOD)]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    by = {a["amount"]: a for a in [f["lead"]] + f["largest"]}
+    assert "“for TRIDENT II … missile production" in render.award_line(by[1533124563])
+    # no 'for ...' after the figure: the line keeps the quoted phrase, and the award is never dropped
+    assert render.award_line(by[219092027]).startswith("**V2X Systems LLC**, Navy: $219.1 million, cumulative value "
+                                                       "after this action (“brings the cumulative value to $219,092,027”)")
+    assert len(f["largest"]) == 2
+    subj, body = render.subject(f), render.body(f)
+    assert render.check(f, subj, body) == []
+
+
 def test_sentences_skip_abbreviations():
     s = parse.sentence_around(CORR, CORR.index("erroneously"), CORR.index("erroneously") + 5, max_words=40)
     assert s.startswith("CORRECTION: The $16,100,000,000") and s.endswith("erroneously published.")
@@ -106,7 +132,14 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert f["new_names"] == []
     subj, body = render.subject(f), render.body(f)
     assert render.check(f, subj, body) == []
-    assert body.startswith("The week's largest announcement, a $16.1 billion combined ceiling from the Air Force")
+    assert body.startswith("**Top item**\n\nThe week's largest announcement, a $16.1 billion combined ceiling from the "
+                           "Air Force")
+    # the withdrawn lead is not repeated under "Withdrawn after announcement", which has nothing else this week
+    assert body.count("$16.1 billion") == 1 and "Withdrawn after announcement" not in body
+    # Lockheed is a largest award and sole-source: it is listed once, under the largest awards, with what it buys
+    assert body.count("- **Lockheed") == 1 and f["flagged"] == []
+    assert ("**Lockheed Martin Corp.**, Navy: $1.53 billion, announced ceiling of a modification, “for TRIDENT II … "
+            "missile production and deployed systems support”.") in body
     assert "“The contracts were not awarded.”" in body
     assert subj == f"{TOPIC}: week of November 16–22, 2026"
     # The footer is one line, last: the methods page, then the code. Code only, so no Claude.
@@ -121,6 +154,13 @@ def test_new_name_and_near_spelling():
             ("2025-01-06", "NAVY", "Mesotech International Inc.", "Mesotech International Inc., Rancho Cordova, "
              "California, has been awarded a $9,000,000 contract for support.")]
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    assert f["new_names_total"] == 1
+    # Mehrs is new but is the week's largest award, so it is shown as the lead and not again under new names
+    assert f["lead"]["company"] == "Mehrs Global LLC" and f["new_names"] == []
+    rows += [(f"2026-11-1{7 + i % 3}", "ARMY", "Big Co Inc.", f"Big Co Inc., Ohio, was awarded a ${9 - i}0,000,000 "
+              "contract for things.") for i in range(5)] + [("2025-02-03", "ARMY", "Big Co Inc.", "Big Co Inc. was "
+                                                             "awarded a $1,000,000 contract for things.")]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     assert [a["company"] for a in f["new_names"]] == ["Mehrs Global LLC"]
     assert f["near_names"] == [{"company": "Mesotech Internation Inc.", "near": "mesotech international"}]
 
@@ -130,7 +170,7 @@ def test_check_catches_made_up_quote_and_figures():
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     subj, body = render.subject(f), render.body(f)
     assert render.check(f, subj, body) == []
-    bad = body.replace("un-priced letter contract", "priced contract")
+    bad = body.replace("missile production", "missile repair")
     assert any("quote not in source" in p for p in render.check(f, subj, bad))
     assert any("not computed" in p for p in render.check(f, subj, body + "\n$9.9 billion more"))
     assert any("more than one number" in p for p in render.check(f, subj, "Up 5 from 3.\n\n" + body))

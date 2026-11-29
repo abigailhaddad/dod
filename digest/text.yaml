@@ -36,16 +36,19 @@ text:
   lead: "The largest award announced this week: {what} from the {service} to {name}{others}{purpose} ({link})."
   lead_purpose: ", {quote}"
 
-  award_line: "{who}, {agency}: {amount}, {kind} ({phrase}). {link}."
+  what_purpose: "{kind}, {purpose}"
+  what_phrase: "{kind} ({phrase})"
+  award_line: "{who}, {agency}: {amount}, {what}. {link}."
   correction: " Correction posted {day}: {quote}"
-  withdrawn_line: "{who}, {agency}: {amount}, {kind} ({phrase}). {link}. Correction posted {day}: {quote} ([correction]({correction}))"
-  new_name_line: "{who}, {agency}: {amount}, {kind}. {link}."
+  withdrawn_line: "{who}, {agency}: {amount}, {what}. {link}. Correction posted {day}: {quote} ([correction]({correction}))"
+  new_name_line: "{who}, {agency}: {amount}, {what}. {link}."
   move_line: >-
     **{agency}**: {total} in announced first-listed amounts, against a median of {median} a week over the previous
     eight weeks.
   move_largest: " Largest single item: {amount}."
   flagged_line: "{who}, {agency}: {amount}. {flags} {link}."
 
+  heading_top: Top item
   heading_largest: Largest awards
   heading_withdrawn: Withdrawn after announcement
   heading_new_names: "Company names not in any earlier announcement back to {since}"

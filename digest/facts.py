@@ -67,6 +67,11 @@ def _award(r) -> dict | None:
             "name_key": parse.name_key(company), "text": r.text}
 
 
+def _key(a: dict) -> tuple:
+    """One award paragraph: its announcement, its place there, and its segment."""
+    return a["link"], a["row_index"], a["seg"]
+
+
 def _corrections(rows: pd.DataFrame, since: dt.date) -> list[dict]:
     c = rows[rows["tagged"] & (rows["day"] >= since)]
     return [{"date": r.day.isoformat(), "text": r.text, "link": r.link} for r in c.itertuples()]
@@ -174,19 +179,25 @@ def compute(df: pd.DataFrame, week: dt.date, data_meta: dict | None = None) -> d
                                                                          ("amount", "company", "opening", "link")}})
     moves.sort(key=lambda m: -max(m["ratio"], 1 / m["ratio"]))
 
-    flagged = [a for a in live if a["flags"]][:TOP_FLAGGED]
+    # Each award appears once in the email, in the first section that has it: the lead, largest, withdrawn, new
+    # names, then flagged.
+    lead = this[0] if this else None
+    largest = [a for a in live if a is not lead][:TOP_AWARDS - 1]
+    shown = {_key(a) for a in ([lead] if lead else []) + largest + withdrawn}
+    new_shown = [a for a in new if _key(a) not in shown][:TOP_NEW]
+    shown |= {_key(a) for a in new_shown}
+    flagged = [a for a in live if a["flags"] and _key(a) not in shown][:TOP_FLAGGED]
 
     weekdays = [week + dt.timedelta(days=i) for i in range(5)]
     days_with_rows = set(rows.loc[(rows["day"] >= week) & (rows["day"] <= end), "day"])
-    lead = this[0] if this else None
     return {
         "week": week.isoformat(), "week_end": end.isoformat(), "data_through": max_day.isoformat(),
         "data": data_meta or {}, "archive_start": first_day.isoformat() if first_day else None,
         "rows_in_week": int(((rows["day"] >= week) & (rows["day"] <= end)).sum()),
         "awards_in_week": len(this), "tagged_in_week": tagged_in_week, "no_amount": no_amount,
         "missing_weekdays": [d.isoformat() for d in weekdays if d not in days_with_rows],
-        "lead": lead, "largest": [a for a in live if a is not lead][:TOP_AWARDS - 1], "withdrawn": withdrawn,
-        "new_names": new[:TOP_NEW], "new_names_total": len(new), "near_names": near, "no_name": no_name,
+        "lead": lead, "largest": largest, "withdrawn": withdrawn,
+        "new_names": new_shown, "new_names_total": len(new), "near_names": near, "no_name": no_name,
         "moves": moves[:2], "moves_all": moves, "flagged": flagged,
         "flagged_total": sum(1 for a in live if a["flags"]),
         "week_total_live": sum(a["amount"] for a in live),
