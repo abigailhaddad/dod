@@ -6,8 +6,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from .methods import footer
-from .text import TEXT, TOPIC, t
+from topic_mail import footer, how_url
+
+from .methods import SLUG
+from .text import REPO, TEXT, TOPIC, t
 
 WEEKDAY = TEXT["weekdays"]
 MONTH = TEXT["months"]
@@ -168,7 +170,7 @@ def body(f: dict) -> str:
     n = note(f)
     if n:
         parts.append(n)
-    parts.append(footer())
+    parts.append(footer(how_url(SLUG), REPO, claude=False))   # code only: no Claude text
     return "\n\n".join(parts) + "\n"
 
 

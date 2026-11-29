@@ -3,7 +3,8 @@
 # Code decides what to show and fills the {placeholders}; edit the words here only.
 #
 # topic     the Buttondown tag, exactly; also the post's front-matter topic and the start of the subject
-# repo_url  this repo; the footer and the methods page link to it
+# repo_url  this repo; the footer and the methods page link to it (the footer's words are topic-mail's, in its
+#           text.yaml)
 
 topic: DoD contract announcements
 repo_url: https://github.com/abigailhaddad/dod
@@ -11,7 +12,6 @@ repo_url: https://github.com/abigailhaddad/dod
 text:
   subject: "{topic}: week of {week}"
   example_prefix: "[Example] "
-  footer: "[How this is made]({site}/{slug}/#how) · [Code]({repo})"
   weekdays: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
   months: [January, February, March, April, May, June, July, August, September, October, November, December]
   billions: "${x} billion"

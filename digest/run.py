@@ -7,7 +7,7 @@
 out/ only; draft saves a checked Buttondown draft; send sends to the topic's subscribers. A send is refused for an
 --example, for any week but the last full one, and for a week already in posts/dod/. If the dataset wasn't updated
 in the past MAX_AGE_HOURS hours, or has no announcements dated after the week, a send becomes a draft, the log
-says why, and the run exits 2 so the scheduled run goes red. If any check in render.check() fails, nothing is saved or sent.
+says why, and the run exits 3 (topic_mail.HELD_EXIT) so the scheduled run goes red. If any check in render.check() fails, nothing is saved or sent.
 """
 from __future__ import annotations
 
@@ -18,8 +18,11 @@ import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import data, facts, posts, render
-from .text import t
+from topic_mail import HELD_EXIT, posts
+
+from . import data, facts, render
+from .methods import SLUG
+from .text import TOPIC, t
 
 MAX_AGE_HOURS = 48
 EASTERN = ZoneInfo("America/New_York")
@@ -74,7 +77,7 @@ def main(argv=None) -> int:
         ap.error("--week must be a Monday")
     if week > newest:
         ap.error(f"week {week} hasn't ended yet")
-    posted = posts.posted_weeks(a.root)
+    posted = posts.posted_weeks(a.root, SLUG)
     if a.mode == "send" and (week != newest or week.isoformat() in posted):
         ap.error(f"refusing to send {week}: only the newest full week ({newest}), not yet posted, is ever sent")
 
@@ -109,14 +112,14 @@ def main(argv=None) -> int:
         from topic_mail import send
         subject = (t("example_prefix") if a.example else "") + subj
         edition = week.isoformat() + ("-example" if a.example else "")
-        r = send(posts.TOPIC, subject[:250], text, edition=edition, mode=a.mode, preview_to=a.preview_to or None)
-        log({"topic": posts.TOPIC, "edition": edition, **{x: r.get(x) for x in ("action", "id", "status")}})
+        r = send(TOPIC, subject[:250], text, edition=edition, mode=a.mode, preview_to=a.preview_to or None)
+        log({"topic": TOPIC, "edition": edition, **{x: r.get(x) for x in ("action", "id", "status")}})
         if a.mode == "send" and not a.example and posts.was_sent(r):
-            p = posts.write_post(a.root, week.isoformat(), subj, text)
+            p = posts.write_post(a.root, TOPIC, SLUG, week.isoformat(), subj, text)
             log({"post": str(p)})
     if held:
         log({"HELD": "the scheduled send was saved as a draft because the data is stale; failing the run"})
-        return 2
+        return HELD_EXIT
     return 0
 
 

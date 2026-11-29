@@ -1,18 +1,17 @@
 """The weekly email (digest/): dollar parsing, corrections, new names, the checks, and the methods page. No network."""
-import ast
 import datetime as dt
-import re
 import sys
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from topic_mail import checks, how_url, posts
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from digest import facts, methods, parse, posts, render  # noqa: E402
-from digest.text import TOPIC
+from digest import facts, methods, parse, render  # noqa: E402
+from digest.text import REPO, TOPIC  # noqa: E402
 
 # Real paragraphs from war.gov, trimmed after the parts these tests read.
 LETTER = ("Lockheed Martin Corp., Titusville, Florida, is awarded an un-priced letter contract modification "
@@ -110,9 +109,8 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert body.startswith("The week's largest announcement, a $16.1 billion combined ceiling from the Air Force")
     assert "“The contracts were not awarded.”" in body
     assert subj == f"{TOPIC}: week of November 16–22, 2026"
-    # The footer is one line: the methods page, then the code.
-    assert body.rstrip("\n").split("\n")[-1] == (
-        "[How this is made](https://data-stories.abigailhaddad.com/dod/#how) · [Code](https://github.com/abigailhaddad/dod)")
+    # The footer is one line, last: the methods page, then the code. Code only, so no Claude.
+    assert not checks.footer_problems(body, how_url("dod"), REPO, claude=False)
 
 
 def test_new_name_and_near_spelling():
@@ -152,69 +150,29 @@ def test_methods_file_matches_module():
     assert (ROOT / "methods" / "dod.md").read_text() == methods.text()
 
 
-def test_post_front_matter(tmp_path):
-    p = posts.write_post(tmp_path, "2026-11-16", f"{TOPIC}: week of November 16–22, 2026", "Body\n",
-                         sent_at="2026-11-19T14:05:00Z")
+def test_posts():
+    """Committed posts meet the hub's contract, and a post written the way run.py writes one does too."""
+    assert not checks.post_problems(ROOT, {"dod": TOPIC})
+
+
+def test_post_written_like_run(tmp_path):
+    p = posts.write_post(tmp_path, TOPIC, methods.SLUG, "2026-11-16", f"{TOPIC}: week of November 16–22, 2026",
+                         "Body\n", sent_at="2026-11-19T14:05:00Z")
     assert p == tmp_path / "posts" / "dod" / "2026-11-16.md"
-    assert p.read_text().startswith(f'---\ntopic: "{TOPIC}"\nslug: dod\nweek: 2026-11-16\n')
-    assert posts.posted_weeks(tmp_path) == ["2026-11-16"]
+    assert not checks.post_problems(tmp_path, {"dod": TOPIC})
+    assert posts.posted_weeks(tmp_path, methods.SLUG) == ["2026-11-16"]
 
 
 
 
 # ── the methods page hard-codes nothing that can drift ──────────────────
 # methods/dod.md links to the code that holds the rules instead of repeating them: no model ids, no dollar amounts, no
-# numbers, and no term, label or pattern copied from the rules code.
+# numbers, and no term, label or pattern copied from the rules code (topic_mail.checks).
 METHODS_RULES = [ROOT / f for f in ("digest/parse.py", "digest/facts.py", "digest/render.py", "digest/run.py", "fields.py")]
-METHODS_ALLOWED_NUMBERS = set()
 
 
-def _rule_strings(paths):
-    """What a methods page could copy from the rules code: every string in a module-level constant (term lists,
-    labels, settings) and every regex pattern, plus each plain-words alternative inside a pattern ("not awarded" in
-    r"not (?:been )?awarded|..."). Left out: URLs, strings under 8 characters, and single words under 12 (common
-    words such as "contracts" would match any description)."""
-    out = set()
-    for p in paths:
-        tree = ast.parse(p.read_text(encoding="utf-8"))
-        found = []
-        for n in tree.body:
-            if isinstance(n, (ast.Assign, ast.AnnAssign)):
-                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
-                if any(isinstance(t, ast.Name) and t.id.isupper() for t in targets) and n.value is not None:
-                    found += [c.value for c in ast.walk(n.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
-        for n in ast.walk(tree):
-            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
-                    and n.func.value.id == "re" and n.args and isinstance(n.args[0], ast.Constant)
-                    and isinstance(n.args[0].value, str)):
-                found.append(n.args[0].value)
-        for s in found:
-            for piece in [s] + s.split("|"):
-                piece = re.sub(r"\\b|\(\?:|[()?]", "", piece).strip()
-                if len(piece) < 8 or piece.startswith("http") or "\n" in piece:
-                    continue
-                if re.fullmatch(r"\w+", piece) and len(piece) < 12:
-                    continue
-                out.add(piece)
-    return out
-
-
-def test_methods_has_no_model_id_or_dollars():
-    md = (ROOT / "methods/dod.md").read_text(encoding="utf-8")
-    assert "claude-" not in md.lower()
-    assert not re.search(r"\$\s?\d", md)
-
-
-def test_methods_has_no_numbers_outside_links():
-    prose = re.sub(r"\[[^\]]*\]\([^)]*\)", " ", (ROOT / "methods/dod.md").read_text(encoding="utf-8"))
-    assert set(re.findall(r"\d[\d,.]*", prose)) <= METHODS_ALLOWED_NUMBERS
-
-
-def test_methods_copies_nothing_from_the_rules_code():
-    prose = re.sub(r"\]\([^)]*\)", "]", (ROOT / "methods/dod.md").read_text(encoding="utf-8")).lower()
-    copied = sorted(s for s in _rule_strings(METHODS_RULES)
-                    if re.search(r"(?<!\w)" + re.escape(s.lower()) + r"(?!\w)", prose))
-    assert not copied, copied
+def test_methods_hard_codes_nothing():
+    assert not checks.methods_problems(ROOT / "methods" / "dod.md", forbidden=checks.rule_strings(METHODS_RULES))
 
 
 def _fake_run(monkeypatch, stale):
@@ -239,10 +197,10 @@ def _fake_run(monkeypatch, stale):
 
 
 def test_held_send_saves_draft_and_fails(monkeypatch, tmp_path, capsys):
-    """A send turned into a draft because the data is stale still saves the draft, then exits 2 so the scheduled
+    """A send turned into a draft because the data is stale still saves the draft, then exits 3 so the scheduled
     run goes red and the notify job opens an issue."""
     run, modes = _fake_run(monkeypatch, stale=True)
-    assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 2
+    assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 3
     assert modes == ["draft"]
     assert "HELD" in capsys.readouterr().err
 
@@ -257,16 +215,22 @@ def test_draft_dry_run_and_fresh_send_stay_green(monkeypatch, tmp_path):
     assert modes == ["send"]
 
 
-def test_weekly_workflow_notifies_on_failure():
-    """The weekly email workflow opens an issue when the run fails or is cancelled (a held send exits 2, so it
-    counts), but only for scheduled runs and real dispatches, never for example or dry-run dispatches."""
+def test_weekly_workflow_uses_topic_mail():
+    """The send step and the failure notice come from topic-mail at the pinned commit: the send-mode action (a held
+    send exits 3 and fails the step) and the notify workflow, which opens an issue when the run fails or is
+    cancelled, but only for scheduled runs and real dispatches, never for example or dry-run dispatches."""
     import yaml
+    pin, sha = "3d09370", "3d09370028740339283578e4c96206193b0f730a"   # pip pin (short); uses: lines need the full SHA
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly_email.yml").read_text())
+    step = next(s for s in wf["jobs"]["email"]["steps"] if s.get("name") == "Build the week")
+    assert step["uses"] == f"abigailhaddad/topic-mail/.github/actions/send-mode@{sha}"
+    assert step["env"] == {"WEEK": "${{ inputs.week }}"} and "${{" not in step["with"]["run"]
+    assert step["with"]["send-enabled"] == "${{ vars.SEND_ENABLED }}"
     job = wf["jobs"]["notify"]
-    assert job["needs"] == "email"
-    for s in ("always()", "needs.email.result == 'failure'", "needs.email.result == 'cancelled'",
-              "github.event_name == 'schedule'", "!inputs.example", "inputs.mode != 'dry-run'"):
-        assert s in job["if"]
+    assert job["needs"] == "email" and job["if"] == "always()"
+    assert job["uses"] == f"abigailhaddad/topic-mail/.github/workflows/notify.yml@{sha}"
     assert job["permissions"] == {"issues": "write"}
-    assert "gh issue comment" in job["steps"][0]["run"] and "gh issue create" in job["steps"][0]["run"]
+    assert job["with"] == {"result": "${{ needs.email.result }}", "title": "DoD weekly email run failed",
+                           "example": "${{ inputs.example == true }}", "mode": "${{ inputs.mode || '' }}"}
     assert wf["permissions"] == {"contents": "write"}   # the email job keeps its permission
+    assert f"topic-mail@{pin}" in (ROOT / "requirements-digest.txt").read_text()

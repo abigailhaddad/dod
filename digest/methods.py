@@ -1,5 +1,6 @@
 """How this topic's email is made. Shown on data-stories.abigailhaddad.com/dod/#how (from methods/dod.md, which
-`python -m digest.methods` writes from text.yaml's `methods`); each email ends with one line linking there. Keep it in
+`python -m digest.methods` writes from text.yaml's `methods`); each email ends with one line linking there
+(topic_mail.footer, in render.py). Keep it in
 step with parse.py, facts.py, render.py and run.py; tests/test_digest.py checks the committed file matches.
 """
 from __future__ import annotations
@@ -9,14 +10,9 @@ from pathlib import Path
 
 from .text import REPO, t
 
-SITE = "https://data-stories.abigailhaddad.com"
 SLUG = "dod"
 
 G = f"{REPO}/blob/main"
-
-
-def footer() -> str:
-    return t("footer", site=SITE, slug=SLUG, repo=REPO)
 
 
 def text() -> str:

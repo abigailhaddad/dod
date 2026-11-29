@@ -50,18 +50,17 @@ jobs:
       - run: pip install -r requirements-digest.txt
       - run: pytest -q tests/test_digest.py
       - name: Build the week
-        run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            if [ "${{ vars.SEND_ENABLED }}" = "true" ]; then MODE=send; else MODE=draft; fi
-            ARGS=(--mode "$MODE")
-          elif [ "${{ inputs.example }}" = "true" ]; then
-            if [ -z "$PREVIEW_TO" ]; then echo "::error::PREVIEW_TO secret not set"; exit 1; fi
-            ARGS=(--mode draft --example --preview-to "$PREVIEW_TO")
-          else
-            ARGS=(--mode "${{ inputs.mode }}")
-          fi
-          if [ -n "${{ inputs.week }}" ]; then ARGS+=(--week "${{ inputs.week }}"); fi
-          python -m digest.run "${ARGS[@]}" --out out
+        # topic-mail's send-mode action turns the event and inputs into --mode/--example/--preview-to. A held send
+        # exits 3 and fails the step.
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@3d09370028740339283578e4c96206193b0f730a
+        env:
+          WEEK: ${{ inputs.week }}
+        with:
+          run: python -m digest.run ${WEEK:+--week "$WEEK"} "$@" --out out
+          example: ${{ inputs.example }}
+          mode: ${{ inputs.mode }}
+          send-enabled: ${{ vars.SEND_ENABLED }}
+          preview-to: ${{ secrets.PREVIEW_TO }}
       - name: Keep the email and facts
         if: always()
         uses: actions/upload-artifact@v4
@@ -84,20 +83,16 @@ jobs:
           done
           exit 1
 
-  # A failed or cancelled run (including a held send, which exits 2) opens an issue, or comments on the open one.
+  # A failed or cancelled run (including a held send, which exits 3) opens an issue, or comments on the open one.
   # Only scheduled runs and real dispatches (not example, not dry-run) notify, so test dispatches don't open issues.
   notify:
     needs: email
-    if: ${{ always() && (needs.email.result == 'failure' || needs.email.result == 'cancelled') && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.example && inputs.mode != 'dry-run')) }}
-    runs-on: ubuntu-latest
+    if: always()
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@3d09370028740339283578e4c96206193b0f730a
     permissions:
       issues: write
-    steps:
-      - name: Open or comment on issue on failure
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          title="DoD weekly email run failed"
-          body="Run ${{ needs.email.result }}: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number -q '.[0].number')
-          if [ -n "$num" ]; then gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body"; else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
+    with:
+      result: ${{ needs.email.result }}
+      title: DoD weekly email run failed
+      example: ${{ inputs.example == true }}
+      mode: ${{ inputs.mode || '' }}
