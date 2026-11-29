@@ -52,7 +52,7 @@ jobs:
       - name: Build the week
         # topic-mail's send-mode action turns the event and inputs into --mode/--example/--preview-to. A held send
         # exits 3 and fails the step.
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@3d09370028740339283578e4c96206193b0f730a
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@7c65d3f1c9b25b140b2490a945640b1497d803ae
         env:
           WEEK: ${{ inputs.week }}
         with:
@@ -88,7 +88,7 @@ jobs:
   notify:
     needs: email
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@3d09370028740339283578e4c96206193b0f730a
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@7c65d3f1c9b25b140b2490a945640b1497d803ae
     permissions:
       issues: write
     with:
