@@ -6,8 +6,8 @@
 --week is the Monday the week starts (default: the last full week before today, US Eastern). --mode dry-run writes
 out/ only; draft saves a checked Buttondown draft; send sends to the topic's subscribers. A send is refused for an
 --example, for any week but the last full one, and for a week already in posts/dod/. If the dataset wasn't updated
-in the past MAX_AGE_HOURS hours, or has no announcements dated after the week, a send becomes a draft and the log
-says why. If any check in render.check() fails, nothing is saved or sent.
+in the past MAX_AGE_HOURS hours, or has no announcements dated after the week, a send becomes a draft, the log
+says why, and the run exits 2 so the scheduled run goes red. If any check in render.check() fails, nothing is saved or sent.
 """
 from __future__ import annotations
 
@@ -98,11 +98,13 @@ def main(argv=None) -> int:
     if f["lead"] is None:
         log({"nothing_to_send": "no awards in the week"})
         return 0
+    held = False   # a held send saves a draft and then fails the run, so someone notices
     if a.mode == "send":
         fp = freshness(f, meta)
         if fp:
             log({"NOT SENDING, saving a draft instead": fp})
             a.mode = "draft"
+            held = True
     if a.mode != "dry-run":
         from topic_mail import send
         subject = (t("example_prefix") if a.example else "") + subj
@@ -112,6 +114,9 @@ def main(argv=None) -> int:
         if a.mode == "send" and not a.example and posts.was_sent(r):
             p = posts.write_post(a.root, week.isoformat(), subj, text)
             log({"post": str(p)})
+    if held:
+        log({"HELD": "the scheduled send was saved as a draft because the data is stale; failing the run"})
+        return 2
     return 0
 
 

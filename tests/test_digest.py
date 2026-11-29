@@ -215,3 +215,43 @@ def test_methods_copies_nothing_from_the_rules_code():
     copied = sorted(s for s in _rule_strings(METHODS_RULES)
                     if re.search(r"(?<!\w)" + re.escape(s.lower()) + r"(?!\w)", prose))
     assert not copied, copied
+
+
+def _fake_run(monkeypatch, stale):
+    """digest.run.main with the dataset, facts and email replaced by stand-ins; returns the run module and the
+    modes topic-mail was called with."""
+    import types
+    from digest import run
+    f = {"lead": {"company": "X"}, "largest": [], "withdrawn": [], "new_names": [], "flagged": [], "awards_in_week": 1,
+         "new_names_total": 0, "near_names": [], "moves_all": [], "missing_weekdays": []}
+    monkeypatch.setattr(run.data, "snapshot", lambda cache: (None, {}))
+    monkeypatch.setattr(run.facts, "compute", lambda df, week, meta: f)
+    monkeypatch.setattr(run.render, "subject", lambda f: "S")
+    monkeypatch.setattr(run.render, "body", lambda f: "B")
+    monkeypatch.setattr(run.render, "check", lambda f, s, b: [])
+    monkeypatch.setattr(run, "freshness", lambda f, meta: ["stale"] if stale else [])
+    monkeypatch.setattr(run.posts, "was_sent", lambda r: False)
+    modes = []
+    tm = types.ModuleType("topic_mail")
+    tm.send = lambda topic, subject, body, edition, mode, preview_to: modes.append(mode) or {"action": "draft"}
+    monkeypatch.setitem(sys.modules, "topic_mail", tm)
+    return run, modes
+
+
+def test_held_send_saves_draft_and_fails(monkeypatch, tmp_path, capsys):
+    """A send turned into a draft because the data is stale still saves the draft, then exits 2 so the scheduled
+    run goes red and the notify job opens an issue."""
+    run, modes = _fake_run(monkeypatch, stale=True)
+    assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 2
+    assert modes == ["draft"]
+    assert "HELD" in capsys.readouterr().err
+
+
+def test_draft_dry_run_and_fresh_send_stay_green(monkeypatch, tmp_path):
+    run, modes = _fake_run(monkeypatch, stale=True)
+    assert run.main(["--mode", "draft", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
+    assert run.main(["--mode", "dry-run", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
+    assert modes == ["draft"]
+    run, modes = _fake_run(monkeypatch, stale=False)
+    assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
+    assert modes == ["send"]
