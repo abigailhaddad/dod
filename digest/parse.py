@@ -244,8 +244,51 @@ def sentence_around(text: str, s: int, e: int, max_words: int = 22) -> str:
         return seg
     k = len(re.sub(r"\s+", " ", text[left:s]).split())
     lo = max(0, min(k - 4, len(words) - max_words))
-    hi = lo + max_words
-    return ("… " if lo > 0 else "") + " ".join(words[lo:hi]) + (" …" if hi < len(words) else "")
+    lo, hi = cut_bounds(words, lo, lo + max_words)
+    kept = " ".join(words[lo:hi])
+    return ("… " if lo > 0 else "") + (kept.rstrip(",;:") + " …" if hi < len(words) else kept)
+
+
+# A statutory or regulatory citation is never split by a cut: "under the authority of 10 U.S. …" (Nov 20, 2026, Crowley
+# Government Services) lost the section. "10 U.S. Code 3204(a)(1)", "10 U.S.C. § 2304(c)(1)", "Federal Acquisition
+# Regulation 6.302-1(a)(2)(iii)", "FAR 52.217-8", "48 CFR 6.302-1", "Public Law 117-58", "section 3204(c)(1)".
+_SUB = r"(?: ?\([A-Za-z0-9]{1,4}\))*"        # "(c)(1)", also written "3204 (c)(1)"
+CITATION_RE = re.compile(
+    r"\b\d+\s+U\.\s?S\.\s?(?:C\.|Code)\s*(?:§+\s*)?\d[\w.\-]*?" + _SUB + r"(?![\w(])"
+    r"|\b(?:(?:Revolutionary )?Federal Acquisition Regulation(?: Overhaul)?|FAR|DFARS|Defense Federal Acquisition "
+    r"Regulation Supplement)(?:\s+\((?:FAR|DFARS)\))?\s+(?:(?:Part|Subpart|Section|clause)\s+)?\d+(?:\.\d+)*(?:-\d+)?" + _SUB +
+    r"|\b\d+\s+C\.?F\.?R\.?\s+(?:[Pp]art\s+)?\d+(?:\.\d+)*(?:-\d+)?" + _SUB +
+    r"|\b(?:Public Law|Pub\. L\.|P\.L\.)\s+\d+-\d+"
+    r"|(?:\b[Ss]ection|§+)\s*\d+[A-Za-z]?(?:\.\d+)*(?:-\d+)?" + _SUB)
+CITATION_EXTEND = 6     # a cut inside a citation runs on to its end when that adds at most this many words
+# A cut never ends on a word that needs the next one ("No.", "U.S.") or on a function word ("of", "under").
+_DANGLING = {"no.", "nos.", "u.s.", "sec.", "§", "§§", "pub.", "p.l."}
+_FUNCTION = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "under", "with",
+             "pursuant", "per", "via"}
+
+
+def cut_bounds(words: list[str], lo: int, hi: int) -> tuple[int, int]:
+    """The words[lo:hi] window moved off any citation it would split: the end runs on to the citation's end (up to
+    CITATION_EXTEND more words) or else stops before it; the start moves back to the citation's start. Then the end
+    drops a dangling abbreviation or function word. The result is still one run of the sentence's own words."""
+    hi = min(hi, len(words))
+    starts, pos = [], 0
+    for w in words:
+        starts.append(pos)
+        pos += len(w) + 1
+    seg = " ".join(words)
+    word_at = lambda c: max(i for i, st in enumerate(starts) if st <= c)  # noqa: E731
+    for m in CITATION_RE.finditer(seg):
+        a, b = word_at(m.start()), word_at(m.end() - 1)          # first and last word the citation touches
+        if hi < len(words) and a < hi <= b:
+            hi = b + 1 if b + 1 - hi <= CITATION_EXTEND else a
+        if lo > 0 and a < lo <= b:
+            lo = a
+    if hi < len(words):
+        while hi > lo + 1 and (words[hi - 1].lower().rstrip(",;:") in _FUNCTION
+                               or words[hi - 1].lower().rstrip(",;:") in _DANGLING):
+            hi -= 1
+    return lo, hi
 
 
 def contract_numbers(text: str) -> set[str]:

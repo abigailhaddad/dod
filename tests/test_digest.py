@@ -327,3 +327,31 @@ def test_weekly_workflow_uses_topic_mail():
                            "example": "${{ inputs.example == true }}", "mode": "${{ inputs.mode || '' }}"}
     assert wf["permissions"] == {"contents": "write"}   # the email job keeps its permission
     assert f"topic-mail@{pin}" in (ROOT / "requirements-digest.txt").read_text()
+
+
+# A quote is never cut inside a statutory or regulatory citation (posted Nov 16 edition: "... under the authority of
+# 10 U.S. …", Crowley Government Services, Nov 20, 2026).
+CROWLEY = ("This contract was not competitively procured, the contract was prepared under the authority of 10 U.S. Code "
+           "3204(a)(1), as implemented by Revolutionary Federal Acquisition Regulation Overhaul 6.103-1, Only One "
+           "Responsible Source and No Other Supplies or Services Will Satisfy Agency Requirements. Military Sealift "
+           "Command, Norfolk, Virginia, is the contracting activity.")
+
+
+def test_flag_quote_runs_to_the_end_of_a_citation():
+    assert parse.flags(CROWLEY) == [("not competed", "This contract was not competitively procured, the contract was "
+                                     "prepared under the authority of 10 U.S. Code 3204(a)(1) …")]
+
+
+def test_cut_bounds_citations_both_ends_and_dangling_words():
+    w = "a b c d e f g h i j k under 10 U.S. Code 3204 (c)(1) and more words follow here".split()
+    assert parse.cut_bounds(w, 0, 14) == (0, 17)                     # "10 U.S." -> "... 3204 (c)(1)"
+    w2 = ("as stated in Federal Acquisition Regulation 6.302-1(a)(2)(iii) and the rest of it goes on").split()
+    assert parse.cut_bounds(w2, 0, 4) == (0, 7)                      # "in Federal" -> "... 6.302-1(a)(2)(iii)"
+    assert parse.cut_bounds(w2, 5, 12)[0] == 3                       # a start inside the citation moves to its start
+    w3 = "prepared under the authority of the statute and then much more".split()
+    assert parse.cut_bounds(w3, 0, 5) == (0, 4)                      # "...the authority of" -> "...the authority"
+    w4 = "see contract No. N00024 for details and more words here".split()
+    assert parse.cut_bounds(w4, 0, 3) == (0, 2)                      # never ends on "No."
+    long = ("prepared under " + "Federal Acquisition Regulation 6.302-1(a)(2)(iii) " + " ".join(["x"] * 9)).split()
+    assert parse.cut_bounds(long, 0, 3)[1] == 6                      # citation of 4 words: extended
+    assert parse.sentence_around(CROWLEY, 0, 10, max_words=16).endswith("3204(a)(1) …")
