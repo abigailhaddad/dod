@@ -76,8 +76,10 @@ def test_purpose_skips_parentheses_stays_in_its_sentence_and_cuts_long_ones():
     long = ("Huntington Ingalls Inc., Newport News, Virginia, is awarded a $20,138,612 modification to a previously "
             "awarded contract (N0002420C2114) for reactor plant planning yard support for nuclear-powered submarines and "
             "support yard for the Navy's moored training ships. Work will be performed in Virginia.")
+    # the clause ends 6 words past the 12-word limit, so it is kept whole rather than cut mid-phrase
     assert parse.purpose(long, parse.headline(long)["end"]) == \
-        "reactor plant planning yard support for nuclear-powered submarines and support yard …"
+        "reactor plant planning yard support for nuclear-powered submarines and support yard for the Navy's moored " \
+        "training ships"
 
 
 def test_award_line_quotes_purpose_or_falls_back_to_phrase():
@@ -350,16 +352,19 @@ def test_flag_quote_runs_to_the_end_of_a_citation():
 
 
 def test_cut_bounds_citations_both_ends_and_dangling_words():
-    w = "a b c d e f g h i j k under 10 U.S. Code 3204 (c)(1) and more words follow here".split()
+    tail = " and more words follow here and then a great many further words keep going on and on to the end"
+    w = ("a b c d e f g h i j k under 10 U.S. Code 3204 (c)(1)" + tail).split()
     assert parse.cut_bounds(w, 0, 14) == (0, 17)                     # "10 U.S." -> "... 3204 (c)(1)"
-    w2 = ("as stated in Federal Acquisition Regulation 6.302-1(a)(2)(iii) and the rest of it goes on").split()
+    w2 = ("as stated in Federal Acquisition Regulation 6.302-1(a)(2)(iii) and the rest of it goes on for a good many "
+          "more words past any window").split()
     assert parse.cut_bounds(w2, 0, 4) == (0, 7)                      # "in Federal" -> "... 6.302-1(a)(2)(iii)"
     assert parse.cut_bounds(w2, 5, 12)[0] == 3                       # a start inside the citation moves to its start
-    w3 = "prepared under the authority of the statute and then much more".split()
+    w3 = ("prepared under the authority of the statute and then much more that keeps on going for a good many "
+          "words").split()
     assert parse.cut_bounds(w3, 0, 5) == (0, 4)                      # "...the authority of" -> "...the authority"
-    w4 = "see contract No. N00024 for details and more words here".split()
+    w4 = "see contract No. N00024 for details and more words here and a good many more after that".split()
     assert parse.cut_bounds(w4, 0, 3) == (0, 2)                      # never ends on "No."
-    long = ("prepared under " + "Federal Acquisition Regulation 6.302-1(a)(2)(iii) " + " ".join(["x"] * 9)).split()
+    long = ("prepared under " + "Federal Acquisition Regulation 6.302-1(a)(2)(iii) " + " ".join(["x"] * 12)).split()
     assert parse.cut_bounds(long, 0, 3)[1] == 6                      # citation of 4 words: extended
     assert parse.sentence_around(CROWLEY, 0, 10, max_words=16).endswith("3204(a)(1) …")
 
@@ -372,12 +377,15 @@ RAYTHEON = ("Raytheon Co., Tucson, Arizona, is awarded a $120,336,322 firm-fixed
 
 
 def test_cut_one_to_three_words_past_a_citation_ends_at_the_citation():
+    # the sentence ends two words later, so the quote runs to its end (and the display tidies the citation)
     assert parse.flags(RAYTHEON) == [("not competed", "… contract being modified was not competitively procured in "
-                                      "accordance with 10 U.S. Code 3204(a) (4) …")]
-    w = "not procured under 10 U.S. Code 3204(a)(1) and was previously synopsized here today".split()
+                                      "accordance with 10 U.S. Code 3204(a) (4), International Agreement.")]
+    assert render._quote(parse.flags(RAYTHEON)[0][1]).endswith("3204(a)(4), International Agreement.”")
+    w = ("not procured under 10 U.S. Code 3204(a)(1) and was previously synopsized here today and then many more words "
+         "go on past the end of any sensible window").split()
     assert parse.cut_bounds(w, 0, 8) == (0, 7)       # "... 3204(a)(1) and" -> "... 3204(a)(1)"
     assert parse.cut_bounds(w, 0, 10) == (0, 7)      # three words past: still back to the citation
-    assert parse.cut_bounds(w, 0, 11) == (0, 11)     # four words past: left alone
+    assert parse.cut_bounds(w, 0, 11) == (0, 7)      # four words past: back to the citation end, the last clause break
 
 
 # Edition of Nov 16, 2026: these lines ended at "announced value of a contract" with nothing about what was bought.
@@ -449,3 +457,51 @@ def test_moves_heading_and_line_in_plain_words():
     assert render.t("heading_moves") == "Biggest moves by service or agency"
     line = render.t("move_line", agency="Defense Logistics Agency", total="$1 billion", median="$2 billion")
     assert "first-listed" not in line and "the first dollar figure in each award, added up" in line
+
+
+# Example edition of Nov 16, 2026 (rebuilt): quotes stopped mid-phrase.
+DRAPER = ("No funds will expire at the end of the current fiscal year. This contract is awarded as a sole-source "
+          "acquisition pursuant to 10 U.S. Code 2304(c)(1) and was previously synopsized on the System for Award "
+          "Management (SAM.gov) online portal. Portfolio Acquisition Executive Strategic Systems Programs, Washington, "
+          "D.C., is the contracting activity.")
+RESEN = ("3ReSen LLC, Mechanicsville, Virginia (N6600127D0010), and Zolon TTS LLC, Manassas, Virginia (N6600127D0056), "
+         "are awarded a combined $34,300,000 cost-plus-fixed-fee, multiple-award contract for operational exercise "
+         "design and construction, operations and requirements analysis, concept formulation and development, "
+         "feasibility demonstrations, and operational and technical support. This includes efforts to analyze.")
+
+
+def test_quotes_end_at_a_sentence_or_clause_end_not_mid_phrase():
+    q = parse.flags(DRAPER)[0][1]    # the sentence end is 9 words on: back to the citation, dropping "and was ..."
+    assert q == "… is awarded as a sole-source acquisition pursuant to 10 U.S. Code 2304(c)(1) …"
+    p = parse.purpose(RESEN, parse.headline(RESEN)["end"])
+    assert p == ("operational exercise design and construction, operations and requirements analysis, concept "
+                 "formulation and development, feasibility demonstrations, and operational and technical support")
+    # far from the end: back to the last comma, never inside a list item
+    long = RESEN.replace("technical support.", "technical support of many kinds across a great many sites and "
+                         "commands and offices worldwide.")
+    assert parse.purpose(long, parse.headline(long)["end"]) == \
+        "operational exercise design and construction, operations and requirements analysis …"
+    # a far sentence end backs off to the last comma or citation end in the window's back half
+    w = ("the agency used 10 U.S. Code 3204(a)(1) and was previously synopsized on the System for Award Management "
+         "online portal for the period of performance listed in the contract").split()
+    assert parse.cut_bounds(w, 0, 11) == (0, 7)      # "... 3204(a)(1)", not "... and was previously synopsized"
+
+
+def test_quotes_never_end_on_a_dangling_preposition_or_participle():
+    w = ("alteration and related demolition of existing infrastructure within the installation boundary and then a "
+         "great many more words").split()
+    lo, hi = parse.cut_bounds(w, 0, 7)
+    assert w[hi - 1] == "infrastructure"
+
+
+def test_displayed_citation_subsections_have_no_space_and_still_pass_the_check():
+    assert parse.tidy_citation("10 U.S. Code 3204(a) (4), International") == "10 U.S. Code 3204(a)(4), International"
+    assert parse.tidy_citation("FAR 6.302-1(a) (2) (iii)") == "FAR 6.302-1(a)(2)(iii)"
+    assert parse.tidy_citation("10 U.S. Code 3204 (a) (3) (Industrial Mobilization)") == \
+        "10 U.S. Code 3204 (a)(3) (Industrial Mobilization)"
+    assert parse.tidy_citation("Navy (Japan) (FMS) and 3204 (a)(1)") == "Navy (Japan) (FMS) and 3204 (a)(1)"
+    rows = [("2026-11-19", "NAVY", "Raytheon Co.", RAYTHEON.replace("$120,336,322", "$120,336,322") +
+             " This contract was a sole-source acquisition.")]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    body = render.body(f)
+    assert render.check(f, render.subject(f), body) == []

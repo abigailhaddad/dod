@@ -8,6 +8,7 @@ import re
 
 from topic_mail import footer, how_url
 
+from . import parse
 from .methods import SLUG
 from .text import REPO, TEXT, TOPIC, t
 
@@ -87,7 +88,7 @@ def subject(f: dict) -> str:
 
 
 def _quote(s: str) -> str:
-    return f"“{s}”"
+    return f"“{parse.tidy_citation(s)}”"
 
 
 def _link(a: dict) -> str:
@@ -228,7 +229,7 @@ def check(f: dict, subj: str, text: str) -> list[str]:
     that isn't one of the computed ones, more than one number in the lead outside quotes, or a count in the
     subject or a heading."""
     problems = []
-    norm = lambda s: re.sub(r"\s+", " ", s)
+    norm = lambda s: parse.tidy_citation(re.sub(r"\s+", " ", s))   # the display's citation tidying, both sides
     sources = [norm(x) for x in _quote_sources(f)]
     for q in QUOTE_RE.findall(text):
         for piece in (p.strip(" ,") for p in q.split("…")):

@@ -177,18 +177,10 @@ def purpose(text: str, after: int, max_words: int = 12) -> str | None:
     end = re.search(r";|\(|\s(?:at|in|with|under|through)\s", masked)
     seg = rest[:end.start()] if end else rest
     words = PAREN_RE.sub(" … ", seg).split()
-    cut = sum(w != "…" for w in words) > max_words
-    if cut:
-        kept, n = [], 0
-        for w in words:
-            n += w != "…"
-            if n > max_words:
-                break
-            kept.append(w)
-        words = kept
+    words, cut = _trim_words(words, max_words)
     while words:
         w = words[-1].rstrip(",")
-        if not w or w == "…" or w.lower() in {"and", "or", "of", "the", "a", "an", "to", "for"}:
+        if not w or w == "…" or w.lower() in _FUNCTION:
             words.pop()
         else:
             words[-1] = w
@@ -228,15 +220,7 @@ def _clause(text: str, start: int, stop: int, max_words: int) -> str | None:
     end = re.search(r";|\(|\s(?:at|in|with|under|through)\s", masked)
     seg = rest[:end.start()] if end else rest
     words = PAREN_RE.sub(" … ", seg).split()
-    cut = sum(w != "…" for w in words) > max_words
-    if cut:
-        kept, n = [], 0
-        for w in words:
-            n += w != "…"
-            if n > max_words:
-                break
-            kept.append(w)
-        words = kept
+    words, cut = _trim_words(words, max_words)
     while words:
         w = words[-1].rstrip(",")
         if not w or w == "…" or w.lower() in _FUNCTION:
@@ -291,6 +275,30 @@ def _other_clause(text: str, after: int, max_words: int) -> tuple[str, str] | No
         if c and len(c.split()) > len(m.group().split()):
             return "this", c
     return None
+
+
+TRAIL = 8   # a cut this many words or fewer before the clause or sentence end runs on to it instead
+
+
+def _trim_words(words: list[str], max_words: int) -> tuple[list[str], bool]:
+    """(words, cut) for a quoted clause of at most max_words words (" … " for a parenthetical doesn't count). When
+    the clause ends within TRAIL more words it is kept whole; otherwise it is cut and, if a comma falls in the back
+    half of what is kept, cut after that comma, so it never stops inside a list item ("concept formulation | and
+    development")."""
+    count = sum(w != "…" for w in words)
+    if count <= max_words + TRAIL:
+        return words, False
+    kept, n = [], 0
+    for w in words:
+        n += w != "…"
+        if n > max_words:
+            break
+        kept.append(w)
+    for j in range(len(kept) - 1, len(kept) // 2, -1):
+        if kept[j - 1].endswith((",", ";")):
+            kept = kept[:j]
+            break
+    return kept, True
 
 
 def is_multi(text: str, company: str | None) -> bool:
@@ -359,17 +367,25 @@ CITATION_RE = re.compile(
     r"|(?:\b[Ss]ection|§+)\s*\d+[A-Za-z]?(?:\.\d+)*(?:-\d+)?" + _SUB)
 CITATION_EXTEND = 6     # a cut inside a citation runs on to its end when that adds at most this many words
 CITATION_TRAIL = 3      # a cut this many words or fewer after a citation's end moves back to the citation's end
+SENTENCE_TRAIL = 8      # a cut this many words or fewer before the sentence's end runs on to the end instead
 # A cut never ends on a word that needs the next one ("No.", "U.S.") or on a function word ("of", "under").
 _DANGLING = {"no.", "nos.", "u.s.", "sec.", "§", "§§", "pub.", "p.l."}
 _FUNCTION = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "under", "with",
-             "pursuant", "per", "via"}
+             "pursuant", "per", "via", "within", "into", "onto", "through", "throughout", "during", "between", "among",
+             "against", "toward", "towards", "across", "over", "upon", "without", "including", "following",
+             "supporting", "regarding", "concerning", "involving", "such", "than", "that", "which", "who", "is", "are",
+             "was", "were", "be", "been", "will"}
 
 
 def cut_bounds(words: list[str], lo: int, hi: int) -> tuple[int, int]:
-    """The words[lo:hi] window moved off any citation it would split: the end runs on to the citation's end (up to
-    CITATION_EXTEND more words) or else stops before it; the start moves back to the citation's start. Then the end
+    """The words[lo:hi] window, its end moved to a natural stop: to the sentence's end when that is at most
+    SENTENCE_TRAIL words on; else off any citation it would split (on to the citation's end, up to CITATION_EXTEND
+    more words, or before it), back to a citation that ends 1-3 words before the cut, or back to the last comma,
+    semicolon or citation end in the window's back half. The start moves back to a citation's start. Then the end
     drops a dangling abbreviation or function word. The result is still one run of the sentence's own words."""
     hi = min(hi, len(words))
+    if 0 < len(words) - hi <= SENTENCE_TRAIL:   # the sentence ends within a few words: run on to its end
+        hi = len(words)
     starts, pos = [], 0
     for w in words:
         starts.append(pos)
@@ -387,11 +403,29 @@ def cut_bounds(words: list[str], lo: int, hi: int) -> tuple[int, int]:
             b = word_at(m.end() - 1)
             if lo <= b and 1 <= hi - (b + 1) <= CITATION_TRAIL:
                 hi = b + 1
+    if hi < len(words):  # otherwise back to the last clause break (a comma, semicolon or citation end) in the back half
+        cit_ends = {word_at(m.end() - 1) for m in CITATION_RE.finditer(seg)}
+        for j in range(hi, lo + max(3, (hi - lo) // 2), -1):
+            if words[j - 1].endswith((",", ";", ":")) or (j - 1) in cit_ends:
+                hi = j
+                break
     if hi < len(words):
         while hi > lo + 1 and (words[hi - 1].lower().rstrip(",;:") in _FUNCTION
                                or words[hi - 1].lower().rstrip(",;:") in _DANGLING):
             hi -= 1
     return lo, hi
+
+
+_SPACED_SUB = re.compile(r"(\d[\w.\-]* ?(?:\([A-Za-z0-9]{1,4}\))+)\s+(?=\([A-Za-z0-9]{1,4}\))")
+
+
+def tidy_citation(s: str) -> str:
+    """A space war.gov typed between a citation's subsections removed: "3204(a) (4)" -> "3204(a)(4)". Used for
+    display and, the same way, on both sides of the word-for-word quote check."""
+    prev = None
+    while prev != s:
+        prev, s = s, _SPACED_SUB.sub(r"\1", s)
+    return s
 
 
 def contract_numbers(text: str) -> set[str]:
