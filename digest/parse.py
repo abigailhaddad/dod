@@ -196,6 +196,103 @@ def purpose(text: str, after: int, max_words: int = 12) -> str | None:
     return " ".join(words) + (" …" if cut else "") if words else None
 
 
+# When there's no 'for ...' after the figure, what the award buys is often said another way: "contract to mature
+# ... technology" right after the figure, or a next sentence "This contract provides stevedoring ...", "This order
+# is for ...", "This modification exercises an option for ...". Quoted the same way as purpose(), from its first word.
+_TO_RE = re.compile(r"\sto\s+(?!(?:a|an|the|be|date|each|include|exceed|any|all|its|their|this|that|previously|exercise|"
+                    r"[A-Z0-9$(])\b)(?=[a-z])")
+_THIS_RE = re.compile(r"(?:This|The)\s+(?:(?:contract )?(?:modification|action)|contract|order|task order|delivery order"
+                      r"|award|effort|agreement)\s+(?:(?:is|was) for|provides(?: for)?|will provide(?: for)?"
+                      r"|(?:is|was) to|exercises (?:an )?options? (?:for|to)|adds scope (?:for|to)|procures|supports)\s")
+_THIS2_RE = re.compile(r"(?:The purpose of this (?:contract|order|award|effort) is|Work to be performed (?:includes|is)"
+                       r"|Under this (?:new )?(?:award|contract|order), the (?:performer|contractor) "
+                       r"(?:will|is required to)|This task order contract provides(?: for)?)\s")
+# "... contract for the Gore Place Repair project. The amount of this action is $19,642,700" (Army Corps style)
+_AMOUNT_SENTENCE_RE = re.compile(r"(?:The )?(?:amount|value) of this (?:action|award|order|modification) is\s", re.I)
+# A period before a capitalized word ends the clause even after a one-letter word ("Section V. Bids were ...").
+_CLAUSE_END_RE = re.compile(r"\.\s+(?=[A-Z][a-z])")
+
+
+def _clause(text: str, start: int, stop: int, max_words: int) -> str | None:
+    """text[start:stop] cut like purpose(): to a semicolon, a parenthesis or 'at|in|with|under|through', at most
+    max_words words (then ' …'), never ending on a function word."""
+    rest = text[start:stop].rstrip().rstrip(".")
+    for m in _CLAUSE_END_RE.finditer(rest):
+        w = re.search(r"([A-Za-z.]+)$", rest[:m.start()])
+        if not (w and w.group(1).lower().strip(".") in ABBREV):
+            rest = rest[:m.start()]
+            break
+    if "$" in rest:   # a clause naming another dollar figure is about the money, not what is bought
+        return None
+    masked = PAREN_RE.sub(lambda p: " " * len(p.group()), rest)
+    end = re.search(r";|\(|\s(?:at|in|with|under|through)\s", masked)
+    seg = rest[:end.start()] if end else rest
+    words = PAREN_RE.sub(" … ", seg).split()
+    cut = sum(w != "…" for w in words) > max_words
+    if cut:
+        kept, n = [], 0
+        for w in words:
+            n += w != "…"
+            if n > max_words:
+                break
+            kept.append(w)
+        words = kept
+    while words:
+        w = words[-1].rstrip(",")
+        if not w or w == "…" or w.lower() in _FUNCTION:
+            words.pop()
+        else:
+            words[-1] = w
+            break
+    return " ".join(words) + (" …" if cut else "") if words else None
+
+
+def purpose_clause(text: str, after: int, max_words: int = 12) -> tuple[str, str] | None:
+    """(form, quoted words) for what the award buys: ('for', words after 'for') from purpose(); else ('to', 'to
+    mature ...') when the figure's phrase is followed by 'to <verb>' in the same sentence; else ('this', 'This
+    contract provides ...') when the next sentence starts that way; else, when the figure's sentence is only "The
+    amount of this action is $...", ('for', ...) from 'awarded ... for ...' in the sentence before. None when none of
+    these is there."""
+    p = purpose(text, after, max_words)
+    if p and len(p.replace("…", " ").split()) >= 2:
+        return "for", p
+    other = _other_clause(text, after, max_words)
+    return other or (("for", p) if p else None)
+
+
+def _other_clause(text: str, after: int, max_words: int) -> tuple[str, str] | None:
+    ends = sentence_ends(text)
+    stop = min([x for x in ends if x > after], default=len(text))
+    begin = max([x for x in ends if x < after], default=0)
+    if _AMOUNT_SENTENCE_RE.match(text[begin:].lstrip()) and begin > 0:
+        prev = max([x for x in ends if x < begin], default=0)
+        aw = re.compile(r"\bawarded\b").search(text, prev, begin)
+        f = aw and re.compile(r"\sfor\s").search(text, aw.end(), begin)
+        if f:
+            c = _clause(text, f.end(), begin, max_words)
+            if c and len(c.split()) >= 2:
+                return "for", c
+        to = aw and _TO_RE.search(text, aw.end(), begin)
+        if to:
+            c = _clause(text, to.start() + 1, begin, max_words + 1)
+            if c and len(c.split()) >= 3:
+                return "to", c
+    m = _TO_RE.match(text, after) if text[after:after + 1] == " " else None
+    if m:
+        c = _clause(text, after + 1, stop, max_words + 1)
+        if c and len(c.split()) >= 3:
+            return "to", c
+    nxt = text[stop:].lstrip()
+    m = _THIS_RE.match(nxt) or _THIS2_RE.match(nxt)
+    if m and stop < len(text):
+        s = len(text) - len(nxt)
+        end2 = min([x for x in sentence_ends(text) if x > s], default=len(text))
+        c = _clause(text, s, end2, max_words + 3)
+        if c and len(c.split()) > len(m.group().split()):
+            return "this", c
+    return None
+
+
 def is_multi(text: str, company: str | None) -> bool:
     head = text[:1500]
     verb = re.search(r"awarded|will compete", head)
@@ -261,6 +358,7 @@ CITATION_RE = re.compile(
     r"|\b(?:Public Law|Pub\. L\.|P\.L\.)\s+\d+-\d+"
     r"|(?:\b[Ss]ection|§+)\s*\d+[A-Za-z]?(?:\.\d+)*(?:-\d+)?" + _SUB)
 CITATION_EXTEND = 6     # a cut inside a citation runs on to its end when that adds at most this many words
+CITATION_TRAIL = 3      # a cut this many words or fewer after a citation's end moves back to the citation's end
 # A cut never ends on a word that needs the next one ("No.", "U.S.") or on a function word ("of", "under").
 _DANGLING = {"no.", "nos.", "u.s.", "sec.", "§", "§§", "pub.", "p.l."}
 _FUNCTION = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "under", "with",
@@ -284,6 +382,11 @@ def cut_bounds(words: list[str], lo: int, hi: int) -> tuple[int, int]:
             hi = b + 1 if b + 1 - hi <= CITATION_EXTEND else a
         if lo > 0 and a < lo <= b:
             lo = a
+    if hi < len(words):  # a cut 1-3 words past a citation ends at the citation: "3204(a) (4), International …"
+        for m in CITATION_RE.finditer(seg):
+            b = word_at(m.end() - 1)
+            if lo <= b and 1 <= hi - (b + 1) <= CITATION_TRAIL:
+                hi = b + 1
     if hi < len(words):
         while hi > lo + 1 and (words[hi - 1].lower().rstrip(",;:") in _FUNCTION
                                or words[hi - 1].lower().rstrip(",;:") in _DANGLING):

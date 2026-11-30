@@ -57,9 +57,24 @@ def agency(a: str | None) -> str:
     return " ".join(out)
 
 
+_SUFFIX_END = re.compile(r"\b(?:Corp|Co|Inc|LLC|L\.P|LP|Ltd|Corporation|Company|Incorporated)\.?\*{0,2}$")
+
+
+def company_name(c: str) -> str:
+    """war.gov's name as written, except two full company names separated by a comma ("Lockheed Martin Corp.,
+    Lockheed Martin Aeronautics Co.") are joined with 'and', so the list doesn't run into what follows it. Names
+    like "Rockwell Collins Inc., Government Systems" or "Weeks Marine, Inc." stay as they are."""
+    c = c.rstrip("*").strip()
+    parts = [p.strip() for p in c.split(", ")]
+    if len(parts) == 2 and all(_SUFFIX_END.search(p) and len(p.split()) >= 2 for p in parts) \
+            and parts[1][:1].isupper():
+        return " and ".join(p.rstrip("*").strip() for p in parts)
+    return c
+
+
 def who(a: dict, place: bool = False) -> str:
     if a["company"]:
-        name = f"**{a['company'].rstrip('*').strip()}**" + (f" ({a['place']})" if place and a["place"] else "")
+        name = f"**{company_name(a['company'])}**" + (f" ({a['place']})" if place and a["place"] else "")
     elif a["opening"]:
         name = t("name_unextracted", opening=a["opening"])
     else:
@@ -79,43 +94,49 @@ def _link(a: dict) -> str:
     return t("announcement_link", day=day(a["date"]), link=a["link"])
 
 
-def _when(iso: str, after: str) -> str:
-    d, a = dt.date.fromisoformat(iso), dt.date.fromisoformat(after)
-    return WEEKDAY[d.weekday()] if 0 < (d - a).days < 7 else day(iso)
+def _when(iso: str) -> str:
+    """Always the date with its weekday ("Monday, Nov. 23"): a bare weekday can fall outside the email's week."""
+    return f"{WEEKDAY[dt.date.fromisoformat(iso).weekday()]}, {day(iso)}"
 
 
-def _purpose(a: dict, min_words: int) -> str | None:
+def _purpose(a: dict, min_words: int) -> tuple[str, str] | None:
+    """(form, quoted words) for what the award buys (parse.purpose_clause), when it has at least min_words words."""
     p = a.get("purpose")
-    return p if p and len(p.replace("…", " ").split()) >= min_words else None
+    if not p or len(p.replace("…", " ").split()) < min_words:
+        return None
+    form = a.get("purpose_form") or "for"
+    return form, _quote(t("purpose", purpose=p) if form == "for" else p)
 
 
 def _what(a: dict, phrase: bool = True) -> str:
-    """What the figure is, then what is being bought ('for ...', quoted) when the text says so right after the
-    figure; otherwise the quoted phrase the figure came from (or nothing more, phrase=False)."""
-    p = _purpose(a, LINE_PURPOSE_WORDS)
+    """What the figure is, then what is being bought, quoted ('for ...', 'to ...' or 'This contract provides ...')
+    when the text says so next to the figure; otherwise the quoted phrase the figure came from (phrase=True) or a
+    plain statement that the text doesn't say (phrase=False)."""
+    p = _purpose(a, LINE_PURPOSE_WORDS) or (None if phrase else _purpose(a, 1))  # "for trousers" beats nothing
     if p:
-        return t("what_purpose", kind=a["kind"], purpose=_quote(t("purpose", purpose=p)))
-    return t("what_phrase", kind=a["kind"], phrase=_quote(a["phrase"])) if phrase else a["kind"]
+        return t("what_purpose_this" if p[0] == "this" else "what_purpose", kind=a["kind"], purpose=p[1])
+    return t("what_phrase", kind=a["kind"], phrase=_quote(a["phrase"])) if phrase else t("what_unstated", kind=a["kind"])
 
 
 def lead(f: dict) -> str:
     a = f["lead"]
     if a is None:
         return t("lead_none")
-    purpose = _purpose(a, 3)
+    p = _purpose(a, 3)
+    purpose, purpose_q = (p[1], p[1]) if p else (None, None)
     what = t("lead_amount", amount=money(a["amount"]), combined=t("combined") if a["multi"] else "",
              noun=t("noun_ceiling") if "ceiling" in a["kind"] else t("noun_award"))
-    purpose_q = _quote(t("purpose", purpose=purpose)) if purpose else None
     service = agency(a["agency"])
     if a["withdrawn"]:
         c = next(c for c in a["corrections"] if c["withdrawn"])
         return t("lead_withdrawn", what=what, service=service,
-                 purpose=t("lead_withdrawn_purpose", quote=purpose_q) if purpose else "",
-                 when=_when(c["date"], a["date"]), quote=_quote(c["quote"]), link=c["link"])
-    name = (a["company"] and a["company"].rstrip("*").strip()) or (a["opening"] and _quote(a["opening"])) \
+                 purpose=t("lead_withdrawn_purpose", quote=purpose_q) if p and p[0] != "this" else "",
+                 when=_when(c["date"]), quote=_quote(c["quote"]), link=c["link"])
+    name = (a["company"] and company_name(a["company"])) or (a["opening"] and _quote(a["opening"])) \
         or t("lead_no_name")
     return t("lead", what=what, service=service, name=name, others=t("and_others") if a["multi"] else "",
-             purpose=t("lead_purpose", quote=purpose_q) if purpose else "", link=_link(a))
+             purpose=t("lead_purpose_this" if p and p[0] == "this" else "lead_purpose", quote=purpose_q)
+             if purpose else "", link=_link(a))
 
 
 def award_line(a: dict) -> str:

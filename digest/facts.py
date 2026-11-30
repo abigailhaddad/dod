@@ -52,6 +52,7 @@ def _award(r) -> dict | None:
     h = parse.headline(r.text)
     if not h:
         return None
+    pc = parse.purpose_clause(r.text, h["end"])
     company = r.company if isinstance(r.company, str) and r.company.strip() else None
     opening = None
     if not company:  # the text's own opening, quoted, when the name wasn't extracted
@@ -62,7 +63,8 @@ def _award(r) -> dict | None:
     return {"date": r.day.isoformat(), "agency": _agency(r.agency), "agency_raw": r.agency, "company": company,
             "opening": opening, "place": r.place if isinstance(r.place, str) else None, "link": r.link,
             "row_index": int(r.row_index), "seg": int(r.seg), "amount": h["amount"], "amount_text": h["amount_text"],
-            "phrase": h["phrase"], "kind": h["kind"], "purpose": parse.purpose(r.text, h["end"]),
+            "phrase": h["phrase"], "kind": h["kind"], "purpose": pc and pc[1],
+            "purpose_form": pc and pc[0],
             "multi": parse.is_multi(r.text, company), "flags": parse.flags(r.text),
             "name_key": parse.name_key(company), "text": r.text}
 

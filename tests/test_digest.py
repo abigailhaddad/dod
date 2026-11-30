@@ -86,9 +86,14 @@ def test_award_line_quotes_purpose_or_falls_back_to_phrase():
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     by = {a["amount"]: a for a in [f["lead"]] + f["largest"]}
     assert "“for TRIDENT II … missile production" in render.award_line(by[1533124563])
-    # no 'for ...' after the figure: the line keeps the quoted phrase, and the award is never dropped
+    # no 'for ...' after the figure, but the next sentence says what it is ("This modification provides for ...")
     assert render.award_line(by[219092027]).startswith("**V2X Systems LLC**, Navy: $219.1 million, cumulative value "
-                                                       "after this action (“brings the cumulative value to $219,092,027”)")
+                                                       "after this action: “This modification provides for the exercise "
+                                                       "of option six”.")
+    # nothing about what it buys: the line keeps the quoted phrase, and the award is never dropped
+    assert render.award_line(by[330602692]).startswith("**Lockheed Martin Corp.**, Navy: $330.6 million, announced value "
+                                                       "of a modification (“awarded a $330,602,692 fixed-price incentive "
+                                                       "… modification”)")
     assert len(f["largest"]) == 2
     subj, body = render.subject(f), render.body(f)
     assert render.check(f, subj, body) == []
@@ -141,6 +146,8 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert ("**Lockheed Martin Corp.**, Navy: $1.53 billion, announced ceiling of a modification, “for TRIDENT II … "
             "missile production and deployed systems support”.") in body
     assert "“The contracts were not awarded.”" in body
+    # the correction's date is always given; a bare "Monday" would be a day outside the email's week
+    assert "withdrawn in a correction posted Monday, Nov. 23: “The contracts were not awarded.”" in body
     assert subj == f"{TOPIC}: week of November 16–22, 2026"
     # The footer is one line, last: the methods page, then the code. Code only, so no Claude.
     assert not checks.footer_problems(body, how_url("dod"), REPO, claude=False)
@@ -355,3 +362,90 @@ def test_cut_bounds_citations_both_ends_and_dangling_words():
     long = ("prepared under " + "Federal Acquisition Regulation 6.302-1(a)(2)(iii) " + " ".join(["x"] * 9)).split()
     assert parse.cut_bounds(long, 0, 3)[1] == 6                      # citation of 4 words: extended
     assert parse.sentence_around(CROWLEY, 0, 10, max_words=16).endswith("3204(a)(1) …")
+
+
+# Edition of Nov 16, 2026: "... 10 U.S. Code 3204(a) (4), International …" ran past the citation into the next word.
+RAYTHEON = ("Raytheon Co., Tucson, Arizona, is awarded a $120,336,322 firm-fixed-price contract modification (P00002) to a "
+            "previously awarded contract (N0002426C5403). The contract being modified was not competitively procured in "
+            "accordance with 10 U.S. Code 3204(a) (4), International Agreement. Portfolio Acquisition Executive (PAE) "
+            "Munitions, Washington, D.C., is the contracting activity.")
+
+
+def test_cut_one_to_three_words_past_a_citation_ends_at_the_citation():
+    assert parse.flags(RAYTHEON) == [("not competed", "… contract being modified was not competitively procured in "
+                                      "accordance with 10 U.S. Code 3204(a) (4) …")]
+    w = "not procured under 10 U.S. Code 3204(a)(1) and was previously synopsized here today".split()
+    assert parse.cut_bounds(w, 0, 8) == (0, 7)       # "... 3204(a)(1) and" -> "... 3204(a)(1)"
+    assert parse.cut_bounds(w, 0, 10) == (0, 7)      # three words past: still back to the citation
+    assert parse.cut_bounds(w, 0, 11) == (0, 11)     # four words past: left alone
+
+
+# Edition of Nov 16, 2026: these lines ended at "announced value of a contract" with nothing about what was bought.
+MEHRS = ("Mehrs Global LLC, Winter Springs, Florida (HTC71127DE117), was awarded a $26,975,174 firm-fixed-price, "
+         "indefinite-delivery/indefinite-quantity contract. This contract provides stevedoring and related terminal "
+         "services at the Ports Authority Guam and Naval Base Guam, Guam. The base period of performance is from Dec. 1, "
+         "2026, through Nov. 30, 2031.")
+FIREHAWK = ("Firehawk Aerospace Inc.,* Addison, Texas, was awarded a $14,549,604 firm-fixed-price contract to mature "
+            "thermoplastic-based base bleed propulsion technology. Bids were solicited via the internet with one received.")
+CORPS = ("Gore Builders LLC, Gore, Oklahoma, was awarded a firm-fixed-price contract for the Tenkiller Ferry Spillway Gate "
+         "Repair project. The amount of this action is $19,642,700. Bids were solicited via the internet with two received.")
+APRON = ("Acme Paving Inc., Minot, North Dakota, was awarded a $22,299,207 firm-fixed-price contract to repair Mass "
+         "Parking Apron Section V. Bids were solicited via the internet with six received.")
+NOTHING = ("Bigger Widgets Inc., Ohio, was awarded a $50,000,000 modification (P00015) to a previously awarded contract "
+           "(N0001923D0011). This modification increases the contract ceiling. Work will be performed in Ohio.")
+
+
+@pytest.mark.parametrize("text,want", [
+    (MEHRS, ("this", "This contract provides stevedoring and related terminal services")),
+    (FIREHAWK, ("to", "to mature thermoplastic-based base bleed propulsion technology")),
+    (CORPS, ("for", "the Tenkiller Ferry Spillway Gate Repair project")),
+    (APRON, ("to", "to repair Mass Parking Apron Section V")),       # "V." ends the clause, not "the internet"
+    (MULTI, ("for", "advanced propulsion enterprise work")),
+    (NOTHING, None),
+    ("Heidrick and Struggles International Inc. has been awarded a contract with a ceiling of $75,000,000. The purpose "
+     "of this contract is to find the best private sector leaders. Work will be performed in Virginia.",
+     ("this", "The purpose of this contract is to find the best private sector leaders")),
+])
+def test_purpose_clause(text, want):
+    assert parse.purpose_clause(text, parse.headline(text)["end"]) == want
+
+
+def test_new_name_lines_say_what_is_bought_or_that_the_text_does_not():
+    rows = [("2026-11-19", "U.S. TRANSPORTATION COMMAND", "Mehrs Global LLC", MEHRS),
+            ("2026-11-20", "ARMY", "Firehawk Aerospace Inc.", FIREHAWK),
+            ("2026-11-20", "NAVY", "Bigger Widgets Inc.", NOTHING)] + \
+           [("2026-11-18", "ARMY", f"Larger Firm {'ABCDE'[i]} Inc.", f"Larger Firm {'ABCDE'[i]} Inc., Ohio, was awarded a "
+             f"${9 - i}00,000,000 contract for things and stuff.") for i in range(5)]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    lines = {a["company"]: render.t("new_name_line", who="", agency="", amount="", link="",
+                                    what=render._what(a, phrase=False)) for a in f["new_names"]}
+    assert "announced value of a contract: “This contract provides stevedoring and related terminal services”" \
+        in lines["Mehrs Global LLC"]
+    assert "announced value of a contract, “to mature thermoplastic-based base bleed propulsion technology”" \
+        in lines["Firehawk Aerospace Inc."]
+    assert "announced value of a modification; the announcement doesn't say what it buys next to the figure" \
+        in lines["Bigger Widgets Inc."]
+    trousers = dict(f["new_names"][0], purpose="trousers", purpose_form="for")   # one word is still what it buys
+    assert render._what(trousers, phrase=False).endswith(", “for trousers”")
+    subj, body = render.subject(f), render.body(f)
+    assert render.check(f, subj, body) == []
+
+
+def test_two_company_names_are_joined_with_and():
+    assert render.company_name("Lockheed Martin Corp., Lockheed Martin Aeronautics Co.") == \
+        "Lockheed Martin Corp. and Lockheed Martin Aeronautics Co."
+    assert render.company_name("L3 Harris Technologies Inc., Interstate Electronics Corp.") == \
+        "L3 Harris Technologies Inc. and Interstate Electronics Corp."
+    for same in ("Rockwell Collins Inc., Government Systems", "Weeks Marine, Inc.", "Schuyler Line Navigation Co., LLC",
+                 "Foster-Miller Inc., doing business as QinetiQ North America",
+                 "RTX Corp., Pratt & Whitney, and Pratt & Whitney Military Engines",
+                 "Boeing Defense, Space & Security, a division of The Boeing Co."):
+        assert render.company_name(same) == same
+    assert render.who({"company": "Lockheed Martin Corp., Lockheed Martin Aeronautics Co.", "multi": False,
+                       "opening": None, "place": None}) == "**Lockheed Martin Corp. and Lockheed Martin Aeronautics Co.**"
+
+
+def test_moves_heading_and_line_in_plain_words():
+    assert render.t("heading_moves") == "Biggest moves by service or agency"
+    line = render.t("move_line", agency="Defense Logistics Agency", total="$1 billion", median="$2 billion")
+    assert "first-listed" not in line and "the first dollar figure in each award, added up" in line

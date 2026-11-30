@@ -35,16 +35,19 @@ text:
   lead_no_name: a company the text names
   lead: "The largest award announced this week: {what} from the {service} to {name}{others}{purpose} ({link})."
   lead_purpose: ", {quote}"
+  lead_purpose_this: "; {quote}"
 
   what_purpose: "{kind}, {purpose}"
+  what_purpose_this: "{kind}: {purpose}"
+  what_unstated: "{kind}; the announcement doesn't say what it buys next to the figure"
   what_phrase: "{kind} ({phrase})"
   award_line: "{who}, {agency}: {amount}, {what}. {link}."
   correction: " Correction posted {day}: {quote}"
   withdrawn_line: "{who}, {agency}: {amount}, {what}. {link}. Correction posted {day}: {quote} ([correction]({correction}))"
   new_name_line: "{who}, {agency}: {amount}, {what}. {link}."
   move_line: >-
-    **{agency}**: {total} in announced first-listed amounts, against a median of {median} a week over the previous
-    eight weeks.
+    **{agency}**: {total} announced this week (the first dollar figure in each award, added up), against a median of
+    {median} a week over the previous eight weeks.
   move_largest: " Largest single item: {amount}."
   flagged_line: "{who}, {agency}: {amount}. {flags} {link}."
 
@@ -52,7 +55,7 @@ text:
   heading_largest: Largest awards
   heading_withdrawn: Withdrawn after announcement
   heading_new_names: "Company names not in any earlier announcement back to {since}"
-  heading_moves: Biggest moves by service
+  heading_moves: Biggest moves by service or agency
   heading_flagged: Sole-source, not competed or undefinitized, as the text says
   missing_days: "No announcements are dated {days}."
 
@@ -63,7 +66,7 @@ text:
 
     - Data: [war.gov/News/Contracts](https://www.war.gov/News/Contracts/), copied to a [Hugging Face dataset](https://huggingface.co/datasets/abigailhaddad/dod-daily-contracts) by [the daily scraper]({code}/scrape.py)
     - Reading each award: dollar figure, company, corrections and competition wording are found by pattern ([digest/parse.py]({code}/digest/parse.py), [fields.py]({code}/fields.py))
-    - Selection: largest awards, company names not in any earlier announcement, and service totals far from their usual week ([digest/facts.py]({code}/digest/facts.py))
+    - Selection: largest awards, company names not in any earlier announcement, and service or agency totals far from their usual week ([digest/facts.py]({code}/digest/facts.py))
     - Writing: code only ([digest/render.py]({code}/digest/render.py))
     - Checks: each quote must appear word for word in its announcement and each dollar figure must be one the code computed, or nothing is drafted or sent ([digest/render.py]({code}/digest/render.py)); a send needs a freshly updated dataset ([digest/run.py]({code}/digest/run.py))
     - Caveat: the dollar figure war.gov leads with may be a contract ceiling or the value of a modification, not money spent; each figure in the email says which kind it is
