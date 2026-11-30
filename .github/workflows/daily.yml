@@ -30,7 +30,7 @@ jobs:
           node-version: "20"
 
       - name: Install Python deps
-        run: pip install -r requirements.txt -r requirements-test.txt
+        run: pip install -r requirements.txt -r requirements-test.txt -r requirements-digest.txt
 
       # No network needed. tests/test_company_consistency.py skips itself here
       # because web/data/contracts.parquet isn't built yet at this point.

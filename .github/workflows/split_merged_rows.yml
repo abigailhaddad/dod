@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: pip install -r requirements.txt -r requirements-test.txt
+      - run: pip install -r requirements.txt -r requirements-test.txt -r requirements-digest.txt
       - run: pytest tests/
       - name: Split rows
         env:
