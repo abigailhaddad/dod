@@ -5,4 +5,4 @@ pyarrow
 python-dotenv
 pytest
 pyyaml
-topic-mail @ git+https://github.com/abigailhaddad/topic-mail@7c65d3f
+topic-mail @ git+https://github.com/abigailhaddad/topic-mail@403906c

@@ -322,7 +322,7 @@ def test_weekly_workflow_uses_topic_mail():
     send exits 3 and fails the step) and the notify workflow, which opens an issue when the run fails or is
     cancelled, but only for scheduled runs and real dispatches, never for example or dry-run dispatches."""
     import yaml
-    pin, sha = "7c65d3f", "7c65d3f1c9b25b140b2490a945640b1497d803ae"   # pip pin (short); uses: lines need the full SHA
+    pin, sha = "403906c", "403906cd2f21644cdf8ec2ed8371ce395027fd9c"   # pip pin (short); uses: lines need the full SHA
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly_email.yml").read_text())
     step = next(s for s in wf["jobs"]["email"]["steps"] if s.get("name") == "Build the week")
     assert step["uses"] == f"abigailhaddad/topic-mail/.github/actions/send-mode@{sha}"
@@ -333,9 +333,27 @@ def test_weekly_workflow_uses_topic_mail():
     assert job["uses"] == f"abigailhaddad/topic-mail/.github/workflows/notify.yml@{sha}"
     assert job["permissions"] == {"issues": "write"}
     assert job["with"] == {"result": "${{ needs.email.result }}", "title": "DoD weekly email run failed",
-                           "example": "${{ inputs.example == true }}", "mode": "${{ inputs.mode || '' }}"}
+                           "example": "${{ inputs.example == true }}", "mode": "${{ inputs.mode || '' }}",
+                           "scheduled": "${{ inputs.scheduled == true }}"}
     assert wf["permissions"] == {"contents": "write"}   # the email job keeps its permission
     assert f"topic-mail@{pin}" in (ROOT / "requirements-digest.txt").read_text()
+
+
+def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
+    """The newsletter-cron Worker (abigailhaddad/topic-mail cron-trigger/) starts the Thursday email with a dispatch,
+    scheduled: true, because GitHub's schedule fired hours late or not at all. send-mode gives it the scheduled run's
+    arguments and notify treats it as a real run. The daily scrape has no inputs: a dispatch is already identical."""
+    import yaml
+    text = (ROOT / ".github" / "workflows" / "weekly_email.yml").read_text()
+    wf = yaml.safe_load(text)
+    assert wf[True]["workflow_dispatch"]["inputs"]["scheduled"] == {
+        "description": "Act as the scheduled run (used by the newsletter-cron Worker)", "type": "boolean", "default": False}
+    step = next(s for s in wf["jobs"]["email"]["steps"] if s.get("name") == "Build the week")
+    assert step["with"]["scheduled"] == "${{ inputs.scheduled }}"
+    assert "event_name" not in text and "github.event.schedule" not in text
+    daily = (ROOT / ".github" / "workflows" / "daily.yml").read_text()
+    assert yaml.safe_load(daily)[True]["workflow_dispatch"] == {}
+    assert "event_name" not in daily and "github.event.schedule" not in daily and "inputs." not in daily
 
 
 # A quote is never cut inside a statutory or regulatory citation (posted Nov 16 edition: "... under the authority of
