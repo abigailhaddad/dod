@@ -3,9 +3,10 @@
 Rule (absolute value a, sign kept):
   a < 9.95M (one-decimal rounding stays under 10.0) -> millions, one decimal, ".0" dropped: $4.7M, $5M, $9.9M
   otherwise, if whole-million rounding < 1000     -> whole millions: $10M (9.95M..10.49M), $136M (135.6M), $999M
-  otherwise                                         -> billions, two decimals, trailing zeros dropped:
-                                                       $999.6M -> $1 billion, $1.005B -> $1.01 billion, $2.2 billion
-Half-up rounding on the decimal value (Decimal(repr(x))), not float round() (banker's/float error: 1.005 -> 1.0).
+  otherwise                                         -> billions, one decimal, ".0" dropped (2026-12-01):
+                                                       $999.6M -> $1 billion, $1.05B -> $1.1 billion, $264.8 billion,
+                                                       $40 billion
+Half-up rounding on the decimal value (Decimal(repr(x))), not float round() (banker's/float error: 1.05 -> 1.0).
 Amounts under $1M are not covered: render.money keeps "$123,456".
 """
 from decimal import Decimal, ROUND_HALF_UP
@@ -30,5 +31,5 @@ def round_money_parts(x: float) -> tuple[str, str, str]:
     m0 = _q(a / Decimal(10**6), 0)
     if m0 < 1000:
         return sign, _s(m0), "M"
-    return sign, _s(_q(a / Decimal(10**9), 2)), "B"
+    return sign, _s(_q(a / Decimal(10**9), 1)), "B"
 

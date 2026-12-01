@@ -145,7 +145,7 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert body.count("$16.1 billion") == 1 and "Withdrawn after announcement" not in body
     # Lockheed is a largest award and sole-source: it is listed once, under the largest awards, with what it buys
     assert body.count("- **Lockheed") == 1 and f["flagged"] == []
-    assert ("**Lockheed Martin Corp.**, Navy: $1.53 billion, announced ceiling of a modification, “for TRIDENT II … "
+    assert ("**Lockheed Martin Corp.**, Navy: $1.5 billion, announced ceiling of a modification, “for TRIDENT II … "
             "missile production and deployed systems support”.") in body
     assert "“The contracts were not awarded.”" in body
     # the correction's date is always given; a bare "Monday" would be a day outside the email's week
@@ -186,14 +186,15 @@ def test_check_catches_made_up_quote_and_figures():
 
 
 def test_money():
-    # 2026-11-30: $10 million or more rounds to the nearest million; under $10 million one decimal; billions at most
-    # two decimals. Half-up on the decimal value, so $1.005 billion is $1.01 billion (float rounding gives $1 billion).
+    # 2026-11-30: $10 million or more rounds to the nearest million; under $10 million one decimal. 2026-12-01: billions
+    # one decimal. Half-up on the decimal value, so $1.05 billion is $1.1 billion (float rounding gives $1 billion).
     assert [render.money(x) for x in (16.1e9, 1533124563, 332.5e6, 9822883, 985e6)] == \
-        ["$16.1 billion", "$1.53 billion", "$333 million", "$9.8 million", "$985 million"]
+        ["$16.1 billion", "$1.5 billion", "$333 million", "$9.8 million", "$985 million"]
     cases = {9.94e6: "$9.9 million", 9.95e6: "$10 million", 10e6: "$10 million", 10.4e6: "$10 million",
              10.5e6: "$11 million", 5e6: "$5 million", 4.7e6: "$4.7 million", 135.6e6: "$136 million",
              315.7e6: "$316 million", 999.4e6: "$999 million", 999.5e6: "$1 billion", 999.6e6: "$1 billion",
-             1.005e9: "$1.01 billion", 2.2e9: "$2.2 billion", 40e9: "$40 billion", 1e6: "$1 million",
+             1.05e9: "$1.1 billion", 1.005e9: "$1 billion", 1.04e9: "$1 billion", 1.2e9: "$1.2 billion",
+             264.8e9: "$264.8 billion", 63.55e9: "$63.6 billion", 2.2e9: "$2.2 billion", 40e9: "$40 billion", 1e6: "$1 million",
              -845.2e6: "-$845 million", 999_999: "$999,999", 47_470: "$47,470"}
     assert {x: render.money(x) for x in cases} == cases
 
@@ -209,6 +210,14 @@ def test_check_takes_rounded_figures_and_rejects_others():
     for wrong in ("$330.6 million", "$330 million", "$0.33 billion"):
         assert any(f"not computed: {wrong}" in p for p in render.check(f, subj, body + f"\n{wrong} more")), wrong
     assert not any("not computed" in p for p in render.check(f, subj, body + "\n“a $330.6 million award”"))
+    # 2026-12-01: billions take one decimal; the $1,533,124,563 ceiling is $1.5 billion, and the old two-decimal form
+    # stops the email
+    rows = [("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER)]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    subj, body = render.subject(f), render.body(f)
+    assert "$1.5 billion" in body and "$1.53 billion" not in body and render.check(f, subj, body) == []
+    for wrong in ("$1.53 billion", "$1.6 billion"):
+        assert any(f"not computed: {wrong}" in p for p in render.check(f, subj, body + f"\n{wrong} more")), wrong
 
 
 def test_last_full_week():
@@ -552,7 +561,7 @@ def test_subject_names_the_top_award_and_no_date():
     rows = [("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER)]
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     subj, body = render.subject(f), render.body(f)
-    assert subj == f"{TOPIC}: $1.53 billion ceiling from the Navy"   # with the company it would be 87 characters
+    assert subj == f"{TOPIC}: $1.5 billion ceiling from the Navy"   # with the company it would be 87 characters
     assert len(subj) <= render.SUBJECT_MAX_CHARS
     assert "2026" not in subj and "Nov" not in subj and "week" not in subj
     assert render.check(f, subj, body) == []
@@ -561,11 +570,11 @@ def test_subject_names_the_top_award_and_no_date():
 def test_subject_drops_parts_to_fit_never_a_ragged_cut():
     rows = [("2026-11-20", "NAVY", "V2X Inc.", LETTER.replace("Lockheed Martin Corp.", "V2X Inc."))]
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
-    assert render.subject(f) == f"{TOPIC}: $1.53 billion ceiling to V2X Inc."
+    assert render.subject(f) == f"{TOPIC}: $1.5 billion ceiling to V2X Inc."
     rows = [("2026-11-20", "DEFENSE LOGISTICS AGENCY", "A Very Long Company Name Holdings International LLC", LETTER)]
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     subj = render.subject(f)
-    assert subj == f"{TOPIC}: $1.53 billion ceiling"   # whole parts dropped, never a name cut in half
+    assert subj == f"{TOPIC}: $1.5 billion ceiling"   # whole parts dropped, never a name cut in half
     assert "…" not in subj and len(subj) <= render.SUBJECT_MAX_CHARS
 
 
@@ -584,8 +593,8 @@ def test_subject_without_a_top_item():
 
 
 def test_subject_checks():
-    top = "The largest award announced this week: $1.53 billion ceiling from the Navy ([Nov. 20 announcement](x))."
-    ok = f"{TOPIC}: $1.53 billion ceiling from the Navy"
+    top = "The largest award announced this week: $1.5 billion ceiling from the Navy ([Nov. 20 announcement](x))."
+    ok = f"{TOPIC}: $1.5 billion ceiling from the Navy"
     assert render.subject_problems(ok, top) == []
     assert any("date in subject" in p for p in render.subject_problems(f"{TOPIC}: week of Nov. 20", top))
     assert any("date in subject" in p for p in render.subject_problems(f"{TOPIC}: November 16–22, 2026", top))

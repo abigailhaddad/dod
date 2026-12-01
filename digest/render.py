@@ -20,8 +20,8 @@ LINE_PURPOSE_WORDS = 2   # an award line quotes 'for ...' when it has at least t
 
 
 def money(x: float) -> str:
-    """$16.1 billion, $1.53 billion, $333 million (from $332.5 million), $9.8 million: under $10 million one
-    decimal, $10 million to under $1 billion whole millions, then billions with at most two decimals
+    """$16.1 billion, $1.5 billion (from $1.53 billion), $333 million (from $332.5 million), $9.8 million: under
+    $10 million one decimal, $10 million to under $1 billion whole millions, then billions with one decimal
     (rounding.round_money_parts). The exact figure is in the quote beside it."""
     if abs(x) >= 1e6:
         sign, n, unit = round_money_parts(x)
