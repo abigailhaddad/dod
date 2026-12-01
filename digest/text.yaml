@@ -10,7 +10,20 @@ topic: DoD contract announcements
 repo_url: https://github.com/abigailhaddad/dod
 
 text:
-  subject: "{topic}: week of {week}"
+  # The subject: the topic name, then a short line about the top item, built from the same checked facts the
+  # top item shows (render.subject). No date: the email's own date shows it. The first option that keeps the whole
+  # subject within render.SUBJECT_MAX_CHARS is used, so list them longest first; with none short enough, the
+  # last is cut at a word. {amount}, {combined}, {noun}, {service}, {name} and {others} are the top item's.
+  subject: "{topic}: {top}"
+  subject_options:
+    - "{amount} {combined}{noun} from the {service} to {name}{others}"
+    - "{amount} {combined}{noun} to {name}{others}"
+    - "{amount} {combined}{noun} from the {service}"
+    - "{amount} {combined}{noun}"
+  subject_options_withdrawn:
+    - "{amount} {combined}{noun} from the {service} withdrawn"
+    - "{amount} {combined}{noun} withdrawn"
+  subject_none: no contract awards announced this week
   example_prefix: "[Example] "
   weekdays: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
   months: [January, February, March, April, May, June, July, August, September, October, November, December]

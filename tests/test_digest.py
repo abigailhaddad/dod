@@ -150,7 +150,7 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert "“The contracts were not awarded.”" in body
     # the correction's date is always given; a bare "Monday" would be a day outside the email's week
     assert "withdrawn in a correction posted Monday, Nov. 23: “The contracts were not awarded.”" in body
-    assert subj == f"{TOPIC}: week of November 16–22, 2026"
+    assert subj == f"{TOPIC}: $16.1 billion combined ceiling withdrawn"
     # The footer is one line, last: the methods page, then the code. Code only, so no Claude.
     assert not checks.footer_problems(body, how_url("dod"), REPO, claude=False)
 
@@ -523,3 +523,51 @@ def test_displayed_citation_subsections_have_no_space_and_still_pass_the_check()
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     body = render.body(f)
     assert render.check(f, render.subject(f), body) == []
+
+
+# ---- the subject (2026-11-30): topic name + the top item, short; no date ----
+
+def test_subject_names_the_top_award_and_no_date():
+    rows = [("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER)]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    subj, body = render.subject(f), render.body(f)
+    assert subj == f"{TOPIC}: $1.53 billion ceiling from the Navy"   # with the company it would be 87 characters
+    assert len(subj) <= render.SUBJECT_MAX_CHARS
+    assert "2026" not in subj and "Nov" not in subj and "week" not in subj
+    assert render.check(f, subj, body) == []
+
+
+def test_subject_drops_parts_to_fit_never_a_ragged_cut():
+    rows = [("2026-11-20", "NAVY", "V2X Inc.", LETTER.replace("Lockheed Martin Corp.", "V2X Inc."))]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    assert render.subject(f) == f"{TOPIC}: $1.53 billion ceiling to V2X Inc."
+    rows = [("2026-11-20", "DEFENSE LOGISTICS AGENCY", "A Very Long Company Name Holdings International LLC", LETTER)]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    subj = render.subject(f)
+    assert subj == f"{TOPIC}: $1.53 billion ceiling"   # whole parts dropped, never a name cut in half
+    assert "…" not in subj and len(subj) <= render.SUBJECT_MAX_CHARS
+
+
+def test_cut_at_word_no_ellipsis_no_dangling_word():
+    assert render.cut_at_word("one two three", 13) == "one two three"
+    assert render.cut_at_word("one two three", 9) == "one two"        # never "one two th"
+    assert render.cut_at_word("one two three", 7) == "one two"        # cut falls on the space
+    assert render.cut_at_word("award to the Navy for ships", 16) == "award"   # not "award to the"
+    assert render.cut_at_word("$5 million, from the Navy", 12) == "$5 million"
+    assert "…" not in render.cut_at_word("a b c d e f g h i j", 5)
+
+
+def test_subject_without_a_top_item():
+    f = {"lead": None}
+    assert render.subject(f) == f"{TOPIC}: no contract awards announced this week"
+
+
+def test_subject_checks():
+    top = "The largest award announced this week: $1.53 billion ceiling from the Navy ([Nov. 20 announcement](x))."
+    ok = f"{TOPIC}: $1.53 billion ceiling from the Navy"
+    assert render.subject_problems(ok, top) == []
+    assert any("date in subject" in p for p in render.subject_problems(f"{TOPIC}: week of Nov. 20", top))
+    assert any("date in subject" in p for p in render.subject_problems(f"{TOPIC}: November 16–22, 2026", top))
+    assert any("not in the top item" in p for p in render.subject_problems(f"{TOPIC}: $2.5 billion ceiling", top))
+    assert any("not in the top item" in p for p in render.subject_problems(f"{TOPIC}: 7 ceilings", top))
+    assert any("longer than" in p for p in render.subject_problems(ok + " and a great deal more words here", top))

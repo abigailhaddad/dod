@@ -34,16 +34,6 @@ def day(iso: str) -> str:
     return f"{MONTH[d.month - 1][:3]}. {d.day}" if d.month != 5 else f"{MONTH[4]} {d.day}"
 
 
-def week_label(week: str) -> str:
-    s = dt.date.fromisoformat(week)
-    e = s + dt.timedelta(days=6)
-    if s.month == e.month:
-        return f"{MONTH[s.month - 1]} {s.day}–{e.day}, {e.year}"
-    if s.year == e.year:
-        return f"{MONTH[s.month - 1]} {s.day} – {MONTH[e.month - 1]} {e.day}, {e.year}"
-    return f"{MONTH[s.month - 1]} {s.day}, {s.year} – {MONTH[e.month - 1]} {e.day}, {e.year}"
-
-
 def agency(a: str | None) -> str:
     if not a:
         return t("no_agency")
@@ -83,8 +73,52 @@ def who(a: dict, place: bool = False) -> str:
     return name + (t("and_others") if a["multi"] else "")
 
 
+# Most inboxes show 60-70 characters of a subject on a phone (the same cap as federal-ja-documents, 2026-11-29).
+SUBJECT_MAX_CHARS = 70
+# Words a subject cut short should not end on.
+_DANGLING = frozenset({"a", "an", "and", "or", "of", "the", "for", "on", "in", "to", "at", "by", "with", "under",
+                       "after", "from", "as", "its", "their", "while", "amid", "up"})
+
+
+def cut_at_word(s: str, n: int) -> str:
+    """s cut at a word boundary to at most n characters, with no ellipsis and no small word or punctuation left
+    dangling at the cut."""
+    s = " ".join(s.split())
+    if len(s) <= n:
+        return s
+    words = s[:n + 1].split()
+    if s[n] != " ":   # the last word runs past n
+        words.pop()
+    while words and (words[-1].lower().strip(",;:") in _DANGLING or words[-1] in {"—", "-", "–", "&"}):
+        words.pop()
+    return " ".join(words).rstrip(",;:—–-")
+
+
+def subject_options(f: dict) -> list[str]:
+    """Short lines about the top item, longest first, from the facts the top item shows (lead()): its dollar
+    figure (money()), award or ceiling, combined or not, service, and the company when the text names one."""
+    a = f["lead"]
+    if a is None:
+        return []
+    kw = dict(amount=money(a["amount"]), combined=t("combined") if a["multi"] else "",
+              noun=t("noun_ceiling") if "ceiling" in a["kind"] else t("noun_award"), service=agency(a["agency"]),
+              name=company_name(a["company"]) if a["company"] else "",
+              others=t("and_others") if a["multi"] else "")
+    forms = TEXT["subject_options_withdrawn"] if a["withdrawn"] else TEXT["subject_options"]
+    return [x.format(**kw) for x in forms if kw["name"] or "{name}" not in x]
+
+
 def subject(f: dict) -> str:
-    return t("subject", topic=TOPIC, week=week_label(f["week"]))
+    """'<topic>: <the top item, short>'. No date. The first option that fits
+    SUBJECT_MAX_CHARS; otherwise the shortest, cut at a word."""
+    opts = subject_options(f)
+    if not opts:
+        return t("subject", topic=TOPIC, top=t("subject_none"))
+    for o in opts:
+        s = t("subject", topic=TOPIC, top=o)
+        if len(s) <= SUBJECT_MAX_CHARS:
+            return s
+    return cut_at_word(t("subject", topic=TOPIC, top=opts[-1]), SUBJECT_MAX_CHARS)
 
 
 def _quote(s: str) -> str:
@@ -226,8 +260,9 @@ def _quote_sources(f: dict) -> list[str]:
 
 def check(f: dict, subj: str, text: str) -> list[str]:
     """Problems that stop the email: a quote not found word for word in its source paragraph, a dollar figure
-    that isn't one of the computed ones, more than one number in the lead outside quotes, or a count in the
-    subject or a heading."""
+    that isn't one of the computed ones, more than one number in the lead outside quotes, a count in the
+    subject or a heading, a date in the subject, a number in the subject that the top item doesn't show, or a
+    subject over SUBJECT_MAX_CHARS."""
     problems = []
     norm = lambda s: parse.tidy_citation(re.sub(r"\s+", " ", s))   # the display's citation tidying, both sides
     sources = [norm(x) for x in _quote_sources(f)]
@@ -248,7 +283,31 @@ def check(f: dict, subj: str, text: str) -> list[str]:
     for h in [subj] + re.findall(r"^\*\*([^*]+)\*\*$", text, re.M):
         if re.search(r"\(\d+\)|\b\d+ (?:awards|contracts|companies|items)\b", h):
             problems.append(f"count in subject or heading: {h!r}")
+    problems += subject_problems(subj, lead_para(text))
     return problems
+
+
+DATE_RE = re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}\b|\b(?:19|20)\d\d\b"
+                     r"|\bweek (?:of|ending)\b", re.I)
+
+
+def lead_para(text: str) -> str:
+    """The top item's paragraph as the email shows it."""
+    paras = text.split("\n\n")
+    return paras[1] if paras[0] == f"**{t('heading_top')}**" and len(paras) > 1 else paras[0]
+
+
+def subject_problems(subj: str, top: str) -> list[str]:
+    """No date; at most SUBJECT_MAX_CHARS; every number (dollar figures as written) in the top item's text."""
+    out = []
+    if DATE_RE.search(subj):
+        out.append(f"date in subject: {subj!r}")
+    if len(subj) > SUBJECT_MAX_CHARS:
+        out.append(f"subject longer than {SUBJECT_MAX_CHARS} characters ({len(subj)}): {subj!r}")
+    for n in NUM_RE.findall(subj):
+        if n.rstrip(".,") not in top:
+            out.append(f"number in subject not in the top item: {n!r}")
+    return out
 
 
 def _money_values(f: dict) -> list[float]:
