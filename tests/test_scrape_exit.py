@@ -2,7 +2,7 @@
 Playwright, Hugging Face and the filesystem state are all stubbed; no network."""
 
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -47,7 +47,7 @@ def saved(monkeypatch):
 
 @pytest.fixture
 def run(monkeypatch, saved):
-    def _run(listing, seen=(), article=None):
+    def _run(listing, seen=(), article=None, more=None):
         monkeypatch.setattr(sys, "argv", ["scrape.py", "--days-back", "10", "--dry-run"])
         monkeypatch.setattr(scrape, "sync_playwright", lambda: FakePW())
         monkeypatch.setattr(scrape, "load_seen", lambda: set(seen))
@@ -59,7 +59,9 @@ def run(monkeypatch, saved):
         monkeypatch.setattr(scrape, "save_known_agencies", lambda a: None)
         monkeypatch.setattr(scrape, "push_shard", lambda *a, **k: None)
         monkeypatch.setattr(scrape, "polite_sleep", lambda *a, **k: None)
-        pages = {1: listing}
+        # page 2 opens with an article older than the --days-back 10 cutoff, so the listing ends at the cutoff
+        pages = {1: listing, 2: [{"href": url(date.today() - timedelta(days=30)), "text": "Contracts"}]}
+        pages.update(more or {})
         monkeypatch.setattr(scrape, "get_listing", lambda page, n: pages.get(n, []))
         if article:
             monkeypatch.setattr(scrape, "scrape_article", article)
@@ -129,3 +131,17 @@ def test_failed_record_shape():
     rec = scrape.failed_record([], date(2026, 11, 20), False, now=datetime(2026, 11, 30, 21, tzinfo=timezone.utc))
     assert rec == {"checked_at": "2026-11-30T21:00:00+00:00", "window_start": "2026-11-20",
                    "listing_complete": False, "failed": []}
+
+
+def test_empty_later_listing_page_before_cutoff_exits_nonzero(run, saved):
+    """source-complete (2026-12-01): an empty page 2 used to end the listing quietly ("no items, stopping"), so the
+    run went green with the articles past it never checked. Before the cutoff date that is a failed page."""
+    with pytest.raises(SystemExit) as e:
+        run(today_listing(), seen={today_listing()[0]["href"]}, more={2: []})
+    assert e.value.code == 1
+    assert saved[-1]["listing_complete"] is False
+
+
+def test_listing_that_reaches_the_cutoff_is_complete(run, saved):
+    run(today_listing(), seen={today_listing()[0]["href"]})
+    assert saved[-1]["listing_complete"] is True

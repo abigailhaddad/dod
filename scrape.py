@@ -704,7 +704,11 @@ def main():
                 stats.listing_gave_up = True
                 break
             if not arts:
-                print(f"[list] page {page_num}: no items, stopping", file=sys.stderr)
+                # war.gov's listing runs back years, so an empty page before the cutoff date is a page that failed
+                # to render or was blocked, not the end of the list: the articles past it were never checked.
+                print(f"[list] page {page_num}: no items before reaching the cutoff {cutoff}, stopping", file=sys.stderr)
+                if page_num > 1:
+                    stats.listing_ended_early = True
                 break
             if page_num == 1:
                 stats.page1_count = len(arts)
@@ -776,7 +780,8 @@ def main():
 
     # Before the health check, so a run that then exits 1 still records what it couldn't download.
     capped = bool(args.max_articles and new_count >= args.max_articles)   # stopped early on purpose
-    save_failed(failed_record(failed, cutoff, not (stats.listing_gave_up or capped)), args.dry_run)
+    save_failed(failed_record(failed, cutoff, not (stats.listing_gave_up or stats.listing_ended_early or capped)),
+                args.dry_run)
     for f in failed:
         print(f"[still unavailable] {f['date']} {f['url']} ({f['kind']})", file=sys.stderr)
 

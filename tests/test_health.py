@@ -68,3 +68,8 @@ def test_listing_gave_up_is_loud():
 def test_unreadable_dates_are_loud():
     out = problems(stats(newest_listed=None), TODAY)
     assert any("could not read a date" in o for o in out)
+
+
+def test_listing_ended_early_is_loud():
+    out = problems(stats(listing_ended_early=True), TODAY)
+    assert any("came back empty before the cutoff" in o for o in out)

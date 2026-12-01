@@ -21,6 +21,7 @@ STALE_DAYS = 7
 @dataclass
 class RunStats:
     listing_gave_up: bool = False      # a listing page failed all 5 attempts
+    listing_ended_early: bool = False  # a listing page after the first had no articles before the cutoff date
     page1_count: int = 0               # articles on the first listing page
     newest_listed: date | None = None  # newest date parsed from page-1 URLs
     ok: int = 0                        # new articles scraped, plus re-posts skipped
@@ -33,6 +34,8 @@ def problems(stats, today=None):
     out = []
     if stats.listing_gave_up:
         out.append("the article listing failed after 5 attempts, so some articles were never checked")
+    if stats.listing_ended_early:
+        out.append("a listing page came back empty before the cutoff date, so older articles were never checked")
     if stats.page1_count == 0:
         out.append("the first listing page had no articles (layout change or block?)")
     elif stats.newest_listed is None:
