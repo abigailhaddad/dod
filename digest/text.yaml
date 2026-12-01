@@ -72,6 +72,11 @@ text:
   heading_flagged: Sole-source, not competed or undefinitized, as the text says
   missing_days: "No announcements are dated {days}."
 
+  # A line under a section whose cap (facts.TOP_*) left items out; nothing when all fit. Counts only, no dates.
+  more_largest: "{shown} of {total} awards with a dollar figure this week, counting the top item; {more} smaller not in this list."
+  more_largest_withdrawn: "{shown} of {total} awards with a dollar figure this week that weren't withdrawn; {more} smaller not in this list."
+  more_shown: "{shown} of {total} shown; {more} more not listed."
+
   # The methods page: one sentence and a bullet per step, each linking to the file that does it ({code} is this
   # repo's blob/main). Thresholds, patterns and term lists stay in the code, not here (tests/test_digest.py checks).
   methods: |

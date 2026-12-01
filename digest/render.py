@@ -185,13 +185,28 @@ def award_line(a: dict) -> str:
     return s
 
 
-def bullets(f: dict) -> list[tuple[str, list[str]]]:
-    """(section heading, lines). Sections with nothing in them are left out. Each award is in one section only.
+def more_line(f: dict, section: str) -> str | None:
+    """'5 of 9 shown; 4 more not listed.' under a section whose cap left items out (facts' "cut"), else None.
+    The count shown is the section's own lines (for the largest awards, plus the top item when it wasn't withdrawn);
+    the total adds what was cut. Items an earlier section already shows aren't counted in either."""
+    more = f.get("cut", {}).get(section, 0)
+    if not more:
+        return None
+    if section == "largest":
+        lead_live = bool(f["lead"]) and not f["lead"]["withdrawn"]
+        shown = len(f["largest"]) + lead_live
+        return t("more_largest" if lead_live else "more_largest_withdrawn", shown=shown, total=shown + more, more=more)
+    shown = len(f[section])
+    return t("more_shown", shown=shown, total=shown + more, more=more)
+
+
+def bullets(f: dict) -> list[tuple[str, list[str], str | None]]:
+    """(section heading, lines, facts key for more_line()). Sections with nothing in them are left out. Each award is in one section only.
     The lead is under its own heading and isn't repeated here."""
     out = []
     lead_a = f["lead"]
     if f["largest"]:
-        out.append((t("heading_largest"), [award_line(a) for a in f["largest"]]))
+        out.append((t("heading_largest"), [award_line(a) for a in f["largest"]], "largest"))
     wd = [a for a in f["withdrawn"] if a is not lead_a]
     if wd:
         lines = []
@@ -200,12 +215,12 @@ def bullets(f: dict) -> list[tuple[str, list[str]]]:
             lines.append(t("withdrawn_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]),
                            what=_what(a), link=_link(a), day=day(c["date"]), quote=_quote(c["quote"]),
                            correction=c["link"]))
-        out.append((t("heading_withdrawn"), lines))
+        out.append((t("heading_withdrawn"), lines, None))
     if f["new_names"]:
         since = dt.date.fromisoformat(f["archive_start"]).year if f["archive_start"] else None
         lines = [t("new_name_line", who=who(a, place=True), agency=agency(a["agency"]), amount=money(a["amount"]),
                    what=_what(a, phrase=False), link=_link(a)) for a in f["new_names"]]
-        out.append((t("heading_new_names", since=since), lines))
+        out.append((t("heading_new_names", since=since), lines, "new_names"))
     if f["moves"]:
         lines = []
         for m in f["moves"]:
@@ -213,14 +228,14 @@ def bullets(f: dict) -> list[tuple[str, list[str]]]:
             if m["largest"] and m["week_total"] > m["prior_median"]:
                 s += t("move_largest", amount=money(m["largest"]["amount"]))
             lines.append(s)
-        out.append((t("heading_moves"), lines))
+        out.append((t("heading_moves"), lines, "moves"))
     if f["flagged"]:
         lines = []
         for a in f["flagged"]:
             fl = "; ".join(_quote(q) for _, q in a["flags"])
             lines.append(t("flagged_line", who=who(a), agency=agency(a["agency"]), amount=money(a["amount"]), flags=fl,
                            link=_link(a)))
-        out.append((t("heading_flagged"), lines))
+        out.append((t("heading_flagged"), lines, "flagged"))
     return out
 
 
@@ -235,8 +250,11 @@ def note(f: dict) -> str | None:
 
 def body(f: dict) -> str:
     parts = [f"**{t('heading_top')}**\n\n" + lead(f)]
-    for head, lines in bullets(f):
+    for head, lines, section in bullets(f):
         parts.append(f"**{head}**\n\n" + "\n".join(f"- {x}" for x in lines))
+        more = more_line(f, section) if section else None
+        if more:
+            parts.append(more)
     n = note(f)
     if n:
         parts.append(n)

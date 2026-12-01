@@ -607,3 +607,42 @@ def test_subject_checks():
     # item shows it
     assert render.subject_problems(f"{TOPIC}: Marine 2 Decision 5", "Marine 2 Decision 5") == []
     assert any("not in the top item" in p for p in render.subject_problems(f"{TOPIC}: 2026 award", top))
+
+
+def _awards(n: int) -> list[tuple]:
+    """n sole-source Navy awards this week to companies no earlier paragraph names, largest first."""
+    return [("2026-11-18", "NAVY", f"Zyx{chr(97 + i)} Widgets LLC", f"Zyx{chr(97 + i)} Widgets LLC, Norfolk, Virginia, "
+             f"is awarded a ${100 - i},000,000 contract for spare parts. This contract was not competitively procured.")
+            for i in range(n)] + [("2025-01-06", "ARMY", "Old Co Inc.", "Old Co Inc. was awarded a $1,000,000 "
+                                   "contract for things.")]
+
+
+def test_capped_sections_say_how_many_were_left_out():
+    # 16 awards: the top item and 4 largest, then 5 of the 11 other new names, then 5 of the 6 left sole-source.
+    f = facts.compute(_df(_awards(16)), dt.date(2026, 11, 16))
+    assert f["cut"] == {"largest": 11, "new_names": 6, "moves": 0, "flagged": 1}
+    body = render.body(f)
+    assert render.check(f, render.subject(f), body) == []
+    assert "5 of 16 awards with a dollar figure this week, counting the top item; 11 smaller not in this list." in body
+    assert "5 of 11 shown; 6 more not listed." in body
+    assert "5 of 6 shown; 1 more not listed." in body
+    # every section whose cap cut something has its note right under its list, and the numbers add up
+    for sec, n in f["cut"].items():
+        if n:
+            assert render.more_line(f, sec) in body and f" {n} " in render.more_line(f, sec)
+
+
+def test_no_cut_note_when_everything_fits():
+    f = facts.compute(_df(_awards(3)), dt.date(2026, 11, 16))
+    assert f["cut"] == {"largest": 0, "new_names": 0, "moves": 0, "flagged": 0}
+    body = render.body(f)
+    assert "shown;" not in body and "not in this list" not in body
+    assert all(render.more_line(f, s) is None for s in f["cut"])
+
+
+def test_cut_note_for_moves_and_a_withdrawn_top_item():
+    f = {"lead": {"withdrawn": True}, "largest": [{}] * 4, "moves": [{}] * 2,
+         "cut": {"largest": 7, "moves": 3, "new_names": 0, "flagged": 0}}
+    assert render.more_line(f, "moves") == "2 of 5 shown; 3 more not listed."
+    assert render.more_line(f, "largest") == ("4 of 11 awards with a dollar figure this week that weren't withdrawn; "
+                                              "7 smaller not in this list.")

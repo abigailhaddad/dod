@@ -15,6 +15,7 @@ from . import parse
 TOP_AWARDS = 5          # the lead plus four more
 TOP_NEW = 5
 TOP_FLAGGED = 5
+TOP_MOVES = 2
 PRIOR_WEEKS = 8         # service totals are compared with the median of this many earlier weeks
 MOVE_MIN_DIFF = 500e6   # a service's move must be at least this many dollars
 MOVE_MIN_RATIO = 2.5    # and at least this many times (or 1/this) the median
@@ -186,9 +187,16 @@ def compute(df: pd.DataFrame, week: dt.date, data_meta: dict | None = None) -> d
     lead = this[0] if this else None
     largest = [a for a in live if a is not lead][:TOP_AWARDS - 1]
     shown = {_key(a) for a in ([lead] if lead else []) + largest + withdrawn}
-    new_shown = [a for a in new if _key(a) not in shown][:TOP_NEW]
+    new_left = [a for a in new if _key(a) not in shown]
+    new_shown = new_left[:TOP_NEW]
     shown |= {_key(a) for a in new_shown}
-    flagged = [a for a in live if a["flags"] and _key(a) not in shown][:TOP_FLAGGED]
+    flagged_left = [a for a in live if a["flags"] and _key(a) not in shown]
+    flagged = flagged_left[:TOP_FLAGGED]
+    # What each cap left out, so the email can say so (render.more_line): items that qualified for a section, weren't
+    # shown in an earlier one, and didn't fit.
+    lead_live = bool(lead) and not lead["withdrawn"]
+    cut = {"largest": len(live) - lead_live - len(largest), "new_names": len(new_left) - len(new_shown),
+           "moves": max(len(moves) - TOP_MOVES, 0), "flagged": len(flagged_left) - len(flagged)}
 
     weekdays = [week + dt.timedelta(days=i) for i in range(5)]
     days_with_rows = set(rows.loc[(rows["day"] >= week) & (rows["day"] <= end), "day"])
@@ -200,7 +208,7 @@ def compute(df: pd.DataFrame, week: dt.date, data_meta: dict | None = None) -> d
         "missing_weekdays": [d.isoformat() for d in weekdays if d not in days_with_rows],
         "lead": lead, "largest": largest, "withdrawn": withdrawn,
         "new_names": new_shown, "new_names_total": len(new), "near_names": near, "no_name": no_name,
-        "moves": moves[:2], "moves_all": moves, "flagged": flagged,
+        "moves": moves[:TOP_MOVES], "moves_all": moves, "cut": cut, "live_in_week": len(live), "flagged": flagged,
         "flagged_total": sum(1 for a in live if a["flags"]),
         "week_total_live": sum(a["amount"] for a in live),
     }
