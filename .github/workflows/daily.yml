@@ -1,8 +1,8 @@
 name: Daily scrape and deploy
 
+# Daily 4:00 pm Eastern, after war.gov's daily posting: the newsletter-cron Worker (abigailhaddad/topic-mail
+# cron-trigger/) starts it with a dispatch.
 on:
-  schedule:
-    - cron: "0 21 * * *"  # ~4-5pm ET, after war.gov's daily posting
   workflow_dispatch: {}
 
 permissions:

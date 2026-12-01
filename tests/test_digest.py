@@ -384,6 +384,8 @@ def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
     daily = (ROOT / ".github" / "workflows" / "daily.yml").read_text()
     assert yaml.safe_load(daily)[True]["workflow_dispatch"] == {}
     assert "event_name" not in daily and "github.event.schedule" not in daily and "inputs." not in daily
+    # only the Worker schedules: no GitHub schedule on either workflow
+    assert set(wf[True]) == {"workflow_dispatch"} and set(yaml.safe_load(daily)[True]) == {"workflow_dispatch"}
 
 
 # A quote is never cut inside a statutory or regulatory citation (posted Nov 16 edition: "... under the authority of

@@ -1,20 +1,18 @@
 # The weekly "DoD contract announcements" email for the Federal Data Stories newsletter (Buttondown topic of the
 # same name). Code-only: digest/ builds it from the Hugging Face dataset; no AI.
 #
-# Scheduled Thursdays 14:00 UTC for the previous Monday-Sunday week. A scheduled run SENDS only when the repository
+# Runs Thursdays 9:00 am Eastern for the previous Monday-Sunday week. A scheduled run SENDS only when the repository
 # variable SEND_ENABLED is "true"; otherwise it saves a draft. Even then, digest/run.py saves a draft instead of
 # sending if the dataset wasn't updated in the past 48 hours, has no announcements dated after the week, or the daily
 # scrape's state/failed_articles.json (on the dataset) lists an article dated in the week that it still can't
 # download, and never sends a week twice (posts/dod/ and topic-mail's edition check). The newsletter-cron Worker
-# (abigailhaddad/topic-mail cron-trigger/) starts the Thursday run on time with a dispatch, scheduled: true, which
-# acts exactly as the scheduled run.
+# (abigailhaddad/topic-mail cron-trigger/) starts the Thursday run with a dispatch, scheduled: true, which is the
+# scheduled run.
 #
 # Secrets: BUTTONDOWN_API_KEY (draft/send); PREVIEW_TO (example runs only: the address that gets the test copy).
 name: Weekly email
 
 on:
-  schedule:
-    - cron: "0 14 * * 4"
   workflow_dispatch:
     inputs:
       week:
