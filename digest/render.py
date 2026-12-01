@@ -10,6 +10,7 @@ from topic_mail import footer, how_url
 
 from . import parse
 from .methods import SLUG
+from .rounding import round_money_parts
 from .text import REPO, TEXT, TOPIC, t
 
 WEEKDAY = TEXT["weekdays"]
@@ -19,13 +20,12 @@ LINE_PURPOSE_WORDS = 2   # an award line quotes 'for ...' when it has at least t
 
 
 def money(x: float) -> str:
-    """$16.1 billion, $1.53 billion, $332.5 million, $9.8 million. The exact figure is in the quote beside it."""
-    if x >= 1e9:
-        s = f"{x / 1e9:.2f}".rstrip("0").rstrip(".")
-        return t("billions", x=s)
-    if x >= 1e6:
-        s = f"{x / 1e6:.1f}".rstrip("0").rstrip(".")
-        return t("millions", x=s)
+    """$16.1 billion, $1.53 billion, $333 million (from $332.5 million), $9.8 million: under $10 million one
+    decimal, $10 million to under $1 billion whole millions, then billions with at most two decimals
+    (rounding.round_money_parts). The exact figure is in the quote beside it."""
+    if abs(x) >= 1e6:
+        sign, n, unit = round_money_parts(x)
+        return sign + t("billions" if unit == "B" else "millions", x=n)
     return f"${x:,.0f}"
 
 

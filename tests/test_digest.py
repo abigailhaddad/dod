@@ -89,11 +89,11 @@ def test_award_line_quotes_purpose_or_falls_back_to_phrase():
     by = {a["amount"]: a for a in [f["lead"]] + f["largest"]}
     assert "“for TRIDENT II … missile production" in render.award_line(by[1533124563])
     # no 'for ...' after the figure, but the next sentence says what it is ("This modification provides for ...")
-    assert render.award_line(by[219092027]).startswith("**V2X Systems LLC**, Navy: $219.1 million, cumulative value "
+    assert render.award_line(by[219092027]).startswith("**V2X Systems LLC**, Navy: $219 million, cumulative value "
                                                        "after this action: “This modification provides for the exercise "
                                                        "of option six”.")
     # nothing about what it buys: the line keeps the quoted phrase, and the award is never dropped
-    assert render.award_line(by[330602692]).startswith("**Lockheed Martin Corp.**, Navy: $330.6 million, announced value "
+    assert render.award_line(by[330602692]).startswith("**Lockheed Martin Corp.**, Navy: $331 million, announced value "
                                                        "of a modification (“awarded a $330,602,692 fixed-price incentive "
                                                        "… modification”)")
     assert len(f["largest"]) == 2
@@ -186,8 +186,29 @@ def test_check_catches_made_up_quote_and_figures():
 
 
 def test_money():
+    # 2026-11-30: $10 million or more rounds to the nearest million; under $10 million one decimal; billions at most
+    # two decimals. Half-up on the decimal value, so $1.005 billion is $1.01 billion (float rounding gives $1 billion).
     assert [render.money(x) for x in (16.1e9, 1533124563, 332.5e6, 9822883, 985e6)] == \
-        ["$16.1 billion", "$1.53 billion", "$332.5 million", "$9.8 million", "$985 million"]
+        ["$16.1 billion", "$1.53 billion", "$333 million", "$9.8 million", "$985 million"]
+    cases = {9.94e6: "$9.9 million", 9.95e6: "$10 million", 10e6: "$10 million", 10.4e6: "$10 million",
+             10.5e6: "$11 million", 5e6: "$5 million", 4.7e6: "$4.7 million", 135.6e6: "$136 million",
+             315.7e6: "$316 million", 999.4e6: "$999 million", 999.5e6: "$1 billion", 999.6e6: "$1 billion",
+             1.005e9: "$1.01 billion", 2.2e9: "$2.2 billion", 40e9: "$40 billion", 1e6: "$1 million",
+             -845.2e6: "-$845 million", 999_999: "$999,999", 47_470: "$47,470"}
+    assert {x: render.money(x) for x in cases} == cases
+
+
+def test_check_takes_rounded_figures_and_rejects_others():
+    # a computed $330,602,692 shows as $331 million; the old one-decimal form or a wrong rounding stops the email,
+    # and a figure inside a quote stays as war.gov wrote it
+    rows = [("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER), ("2026-11-19", "NAVY", "Lockheed Martin Corp.", MOD)]
+    f = facts.compute(_df(rows), dt.date(2026, 11, 16))
+    subj, body = render.subject(f), render.body(f)
+    assert "$331 million" in body and "$330.6 million" not in body
+    assert render.check(f, subj, body) == []
+    for wrong in ("$330.6 million", "$330 million", "$0.33 billion"):
+        assert any(f"not computed: {wrong}" in p for p in render.check(f, subj, body + f"\n{wrong} more")), wrong
+    assert not any("not computed" in p for p in render.check(f, subj, body + "\n“a $330.6 million award”"))
 
 
 def test_last_full_week():
