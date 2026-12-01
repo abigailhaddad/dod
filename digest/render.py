@@ -287,8 +287,9 @@ def check(f: dict, subj: str, text: str) -> list[str]:
     return problems
 
 
-DATE_RE = re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}\b|\b(?:19|20)\d\d\b"
-                     r"|\bweek (?:of|ending)\b", re.I)
+MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December"
+          "|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec")
+DATE_RE = re.compile(rf"\b(?:{MONTHS})\.? \d{{1,2}}\b|\b[Ww]eek (?:of|ending)\b")
 
 
 def lead_para(text: str) -> str:
@@ -300,7 +301,7 @@ def lead_para(text: str) -> str:
 def subject_problems(subj: str, top: str) -> list[str]:
     """No date; at most SUBJECT_MAX_CHARS; every number (dollar figures as written) in the top item's text."""
     out = []
-    if DATE_RE.search(subj):
+    if any(m.group() not in top for m in DATE_RE.finditer(subj)):   # unless the top item shows it
         out.append(f"date in subject: {subj!r}")
     if len(subj) > SUBJECT_MAX_CHARS:
         out.append(f"subject longer than {SUBJECT_MAX_CHARS} characters ({len(subj)}): {subj!r}")

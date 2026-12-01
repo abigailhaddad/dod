@@ -571,3 +571,7 @@ def test_subject_checks():
     assert any("not in the top item" in p for p in render.subject_problems(f"{TOPIC}: $2.5 billion ceiling", top))
     assert any("not in the top item" in p for p in render.subject_problems(f"{TOPIC}: 7 ceilings", top))
     assert any("longer than" in p for p in render.subject_problems(ok + " and a great deal more words here", top))
+    # words that only start like a month ("Marine 2", "Decision 5") are not dates; a year passes only if the top
+    # item shows it
+    assert render.subject_problems(f"{TOPIC}: Marine 2 Decision 5", "Marine 2 Decision 5") == []
+    assert any("not in the top item" in p for p in render.subject_problems(f"{TOPIC}: 2026 award", top))
