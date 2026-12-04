@@ -17,6 +17,7 @@ import pandas as pd
 from dotenv import load_dotenv
 
 from config import REPO_ID
+from hf_read import download_files
 from fields import extract_company_place
 from hf_retry import hf_retry
 
@@ -41,8 +42,13 @@ def main():
     )
     print(f"{len(shard_files)} shards on {REPO_ID}", file=sys.stderr)
 
+    # One snapshot_download for every shard, then the shards are read from disk (see hf_read.py).
+    local = download_files(REPO_ID, shard_files)
+
     def process(f):
-        df = pd.read_parquet(f"hf://datasets/{REPO_ID}/{f}")
+        if f not in local:
+            raise FileNotFoundError(f"{f} is not in {REPO_ID}")
+        df = pd.read_parquet(local[f])
         if "company" in df.columns and "place" in df.columns and not args.force:
             return None
         company, place = zip(*df["text"].map(extract_company_place)) if len(df) else ((), ())
@@ -50,9 +56,7 @@ def main():
         df["place"] = place
         return f, df
 
-    # Reading each shard is a separate HTTP round-trip, network-bound not
-    # CPU-bound, so a thread pool helps despite the GIL. The commit itself
-    # stays a single batched call below either way.
+    # The commit itself stays a single batched call below.
     with ThreadPoolExecutor(max_workers=16) as pool:
         results = list(pool.map(process, shard_files))
 

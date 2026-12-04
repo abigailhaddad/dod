@@ -34,6 +34,7 @@ from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
 
 from config import REPO_ID
+from hf_read import download_files, read_parquet_files
 from dedupe import is_repost, row_key
 from fields import extract_company_place
 from health import RunStats, problems
@@ -177,16 +178,12 @@ def load_seen():
     # -- fall back to the published dataset itself so a cron run there
     # doesn't treat everything as new and push duplicate shards.
     if not seen:
-        from concurrent.futures import ThreadPoolExecutor
-
-        def read_links(f):
-            # No try/except: a shard we failed to read would leave its links
-            # out of `seen` and the articles would be re-scraped and duplicated.
-            return set(pd.read_parquet(f"hf://datasets/{REPO_ID}/{f}", columns=["link"])["link"].unique())
-
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            for s in pool.map(read_links, _hf_shard_files()):
-                seen |= s
+        # One snapshot_download for every shard, then read from disk. No try/except: a shard we failed to
+        # read would leave its links out of `seen` and the articles would be re-scraped and duplicated
+        # (read_parquet_files raises for a shard that did not come down).
+        shards = _hf_shard_files()
+        for df in read_parquet_files(REPO_ID, shards, columns=["link"]):
+            seen |= set(df["link"].unique())
     return seen
 
 
@@ -210,7 +207,7 @@ def load_resume_state():
         if not hf_shards:
             return 0, []
         last_num = int(Path(hf_shards[-1]).stem.split("-")[1])
-        df = pd.read_parquet(f"hf://datasets/{REPO_ID}/{hf_shards[-1]}")
+        df, = read_parquet_files(REPO_ID, [hf_shards[-1]])
     if len(df) < SHARD_SIZE:
         return last_num, df[COLUMNS].to_dict("records")
     return last_num + 1, []
@@ -245,11 +242,16 @@ def load_recent_keys(buffer, shard_num):
     existing article under a new URL (see dedupe.py). `buffer` is the
     in-progress shard; the rest comes from the shards just before it."""
     pairs = [(r["date"], r["text"]) for r in buffer]
-    for n in range(max(0, shard_num - RECENT_PRIOR_SHARDS), shard_num):
-        name = f"shard-{n:05d}.parquet"
+    names = [f"shard-{n:05d}.parquet" for n in range(max(0, shard_num - RECENT_PRIOR_SHARDS), shard_num)]
+    # Shards not on disk come down together, in one call; a failure there skips them, as a failed read did.
+    try:
+        remote = download_files(REPO_ID, [f"data/{n}" for n in names if not (DATA_DIR / n).exists()])
+    except Exception:
+        remote = {}
+    for name in names:
         local = DATA_DIR / name
         try:
-            df = pd.read_parquet(local if local.exists() else f"hf://datasets/{REPO_ID}/data/{name}", columns=["date", "text"])
+            df = pd.read_parquet(local if local.exists() else remote[f"data/{name}"], columns=["date", "text"])
         except Exception:
             continue
         pairs += list(zip(df["date"].where(df["date"].notna(), None), df["text"]))

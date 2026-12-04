@@ -44,6 +44,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from config import REPO_ID  # noqa: E402
+from hf_read import read_parquet_files  # noqa: E402
 from fields import extract_company_place  # noqa: E402
 
 MAP_PATH = ROOT / "scripts" / "split_merged_rows_map.json"
@@ -60,7 +61,8 @@ def read_dataset(revision):
         f for f in HfApi().list_repo_files(REPO_ID, repo_type="dataset", revision=revision)
         if f.startswith("data/shard-")
     )
-    frames = [pd.read_parquet(f"hf://datasets/{REPO_ID}@{revision}/{n}") for n in names]
+    # One snapshot_download pinned to the revision, then read from disk (hf_read.py).
+    frames = read_parquet_files(REPO_ID, names, revision=revision)
     return names, pd.concat(frames, ignore_index=True)
 
 
