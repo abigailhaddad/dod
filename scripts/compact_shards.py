@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from config import REPO_ID  # noqa: E402
+from hf_read import read_parquet_files  # noqa: E402
 from scrape import SHARD_SIZE  # noqa: E402
 
 KEY = ["link", "row_index"]
@@ -87,8 +88,6 @@ def read_local(src):
 
 
 def read_hf():
-    from concurrent.futures import ThreadPoolExecutor
-
     from huggingface_hub import HfApi
 
     api = HfApi()
@@ -98,10 +97,8 @@ def read_hf():
         for f in api.list_repo_files(REPO_ID, repo_type="dataset", revision=sha)
         if f.startswith("data/shard-")
     )
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        frames = list(
-            pool.map(lambda n: pd.read_parquet(f"hf://datasets/{REPO_ID}@{sha}/data/{n}"), names)
-        )
+    # One snapshot_download pinned to the revision read, then the shards are read from disk (hf_read.py).
+    frames = read_parquet_files(REPO_ID, [f"data/{n}" for n in names], revision=sha)
     return names, pd.concat(frames, ignore_index=True), sha
 
 

@@ -91,7 +91,7 @@ def test_missing_shard_files_are_skipped(data_dir, monkeypatch):
     def boom(*a, **k):
         raise OSError("offline")
 
-    monkeypatch.setattr(pd, "read_parquet", boom)
+    monkeypatch.setattr(scrape, "download_files", boom)
     assert scrape.load_recent_keys([{"date": "2026-01-01", "text": "x"}], 3) == {row_key("x")}
 
 

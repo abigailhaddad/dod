@@ -17,6 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 from config import REPO_ID
+from hf_read import read_parquet_files
 from fields import extract_company_place
 
 OUT_PATH = Path(__file__).resolve().parent / "web" / "data" / "contracts.parquet"
@@ -92,8 +93,6 @@ def normalize_agency(a):
 
 
 def main():
-    from concurrent.futures import ThreadPoolExecutor
-
     from huggingface_hub import HfApi
 
     print(f"Loading {REPO_ID} from HuggingFace...", file=sys.stderr)
@@ -102,14 +101,8 @@ def main():
         f for f in api.list_repo_files(REPO_ID, repo_type="dataset")
         if f.startswith("data/shard-")
     )
-    # One HTTP round-trip per shard, network-bound not CPU-bound, so a
-    # thread pool helps despite the GIL -- reading the old 86 shards of 500
-    # rows sequentially took ~48s locally. With 20,000-row shards (see
-    # scripts/compact_shards.py) there are only a few files to read.
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        dfs = list(pool.map(
-            lambda f: pd.read_parquet(f"hf://datasets/{REPO_ID}/{f}"), shard_files
-        ))
+    # One snapshot_download for every shard, then read from disk (see hf_read.py).
+    dfs = read_parquet_files(REPO_ID, shard_files)
     df = pd.concat(dfs, ignore_index=True)
     print(f"{len(df):,} rows loaded from {len(shard_files)} shards", file=sys.stderr)
 
