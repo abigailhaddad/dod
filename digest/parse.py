@@ -154,6 +154,32 @@ def _kind(phrase: str, amount_text: str, context: str, sentence: str = "", befor
     return f"announced {what} of {action}" if not what.startswith("cumulative") else what
 
 
+def _own_figure(text: str, s: int, e: int) -> dict | None:
+    """When the figure is one company's own, in a parenthetical with its contract number, and the sentence lists
+    several such figures ("ADS, Virginia Beach, Virginia (SPE5B1-27-D-0003, $524,000,000); Culmen International LLC,
+    Alexandria, Virginia (SPE5B1-27-D-0001, $125,000,000); ... have each been awarded"): the company's words through
+    the closing parenthesis as the phrase, how many figures the sentence lists and their sum. None otherwise. The
+    phrase used to be the bare figure, and the item read as one award shared by every company listed."""
+    open_, close = text.rfind("(", 0, s), text.find(")", e)
+    if open_ < 0 or close < 0 or ")" in text[open_:s] or close - open_ > 120 \
+            or not CONTRACT_NO_RE.search(text[open_:close]):
+        return None
+    ends = sentence_ends(text)
+    begin = max([x for x in ends if x <= s], default=0)
+    finish = min([x for x in ends if x >= e], default=len(text))
+    figs = [m for m in re.finditer(r"\([^()]{0,120}\)", text[begin:finish])
+            if CONTRACT_NO_RE.search(m.group()) and amounts(m.group())]
+    if len(figs) < 2:
+        return None
+    seg = max(text.rfind(";", begin, open_) + 1, begin)
+    while text[seg:seg + 1].isspace():
+        seg += 1
+    if text[seg:seg + 4] == "and ":
+        seg += 4
+    return {"phrase": text[seg:close + 1], "end": close + 1, "listed": len(figs),
+            "listed_total": sum(amounts(m.group())[0][0] for m in figs)}
+
+
 def headline(text: str) -> dict | None:
     """The first dollar figure in the paragraph (war.gov's lead figure for the award), what it is, and the
     phrase it came from. None when the paragraph has no dollar figure."""
@@ -170,6 +196,11 @@ def headline(text: str) -> dict | None:
     ends = sentence_ends(text)
     begin = max([x for x in ends if x <= s], default=0)
     finish = min([x for x in ends if x >= e], default=len(text))
+    own = _own_figure(text, s, e)
+    if own:
+        return {"amount": v, "amount_text": amt, "phrase": own["phrase"], "end": own["end"],
+                "kind": "announced value of this company's contract", "listed": own["listed"],
+                "listed_total": own["listed_total"]}
     kind = _kind(phrase, amt, context, text[begin:finish], text[begin:s])
     return {"amount": v, "amount_text": amt, "phrase": phrase, "end": right, "kind": kind}
 

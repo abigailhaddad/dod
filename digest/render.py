@@ -55,7 +55,7 @@ def company_name(c: str) -> str:
     """war.gov's name as written, except two full company names separated by a comma ("Lockheed Martin Corp.,
     Lockheed Martin Aeronautics Co.") are joined with 'and', so the list doesn't run into what follows it. Names
     like "Rockwell Collins Inc., Government Systems" or "Weeks Marine, Inc." stay as they are."""
-    c = c.rstrip("*").strip()
+    c = re.sub(r"\*(?=[,\s]|$)", "", c).strip()   # war.gov's small-business mark, also mid-name ("Inc.,* doing business as"); in bold it breaks the Markdown
     parts = [p.strip() for p in c.split(", ")]
     if len(parts) == 2 and all(_SUFFIX_END.search(p) and len(p.split()) >= 2 for p in parts) \
             and parts[1][:1].isupper():
@@ -100,7 +100,7 @@ def subject_options(f: dict) -> list[str]:
     a = f["lead"]
     if a is None:
         return []
-    kw = dict(amount=money(a["amount"]), combined=t("combined") if a["multi"] else "",
+    kw = dict(amount=money(a["amount"]), combined=_combined(a),
               noun=t("noun_ceiling") if "ceiling" in a["kind"] else t("noun_award"), service=agency(a["agency"]),
               name=company_name(a["company"]) if a["company"] else "",
               others=t("and_others") if a["multi"] else "")
@@ -143,14 +143,26 @@ def _purpose(a: dict, min_words: int) -> tuple[str, str] | None:
     return form, _quote(t("purpose", purpose=p) if form == "for" else p)
 
 
+def _kind_words(a: dict) -> str:
+    """What the figure is, plus, for one company's own figure among several listed, how many and their sum."""
+    if a.get("listed"):
+        return a["kind"] + t("listed", n=a["listed"], total=money(a["listed_total"]))
+    return a["kind"]
+
+
+def _combined(a: dict) -> str:
+    """'combined ' for a figure shared by several awardees; not for one company's own figure (a.listed)."""
+    return t("combined") if a["multi"] and not a.get("listed") else ""
+
+
 def _what(a: dict, phrase: bool = True) -> str:
     """What the figure is, then what is being bought, quoted ('for ...', 'to ...' or 'This contract provides ...')
     when the text says so next to the figure; otherwise the quoted phrase the figure came from (phrase=True) or a
     plain statement that the text doesn't say (phrase=False)."""
     p = _purpose(a, LINE_PURPOSE_WORDS) or (None if phrase else _purpose(a, 1))  # "for trousers" beats nothing
     if p:
-        return t("what_purpose_this" if p[0] == "this" else "what_purpose", kind=a["kind"], purpose=p[1])
-    return t("what_phrase", kind=a["kind"], phrase=_quote(a["phrase"])) if phrase else t("what_unstated", kind=a["kind"])
+        return t("what_purpose_this" if p[0] == "this" else "what_purpose", kind=_kind_words(a), purpose=p[1])
+    return t("what_phrase", kind=_kind_words(a), phrase=_quote(a["phrase"])) if phrase else t("what_unstated", kind=_kind_words(a))
 
 
 def lead(f: dict) -> str:
@@ -159,7 +171,7 @@ def lead(f: dict) -> str:
         return t("lead_none")
     p = _purpose(a, 3)
     purpose, purpose_q = (p[1], p[1]) if p else (None, None)
-    what = t("lead_amount", amount=money(a["amount"]), combined=t("combined") if a["multi"] else "",
+    what = t("lead_amount", amount=money(a["amount"]), combined=_combined(a),
              noun=t("noun_ceiling") if "ceiling" in a["kind"] else t("noun_award"))
     service = agency(a["agency"])
     if a["withdrawn"]:
@@ -336,6 +348,8 @@ def _money_values(f: dict) -> list[float]:
     vals = []
     for a in ([f["lead"]] if f["lead"] else []) + f["largest"] + f["withdrawn"] + f["new_names"] + f["flagged"]:
         vals.append(a["amount"])
+        if a.get("listed_total"):   # the sum of the figures the announcement lists, one per company (parse._own_figure)
+            vals.append(a["listed_total"])
     for m in f["moves"]:
         vals += [m["week_total"], m["prior_median"]] + ([m["largest"]["amount"]] if m["largest"] else [])
     return vals

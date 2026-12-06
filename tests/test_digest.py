@@ -713,3 +713,36 @@ def test_awards_without_a_dollar_figure_are_counted_in_the_email():
     assert "2 announcements this week gave no dollar figure" in render.body(f)
     f = facts.compute(_df(rows[:1]), week)
     assert "no dollar figure" not in render.body(f)
+
+
+ADS = ("Atlantic Diving Supply Inc.,* doing business as ADS, Virginia Beach, Virginia (SPE5B1-27-D-0003, $524,000,000); "
+       "Culmen International LLC,* Alexandria, Virginia (SPE5B1-27-D-0001, $125,000,000); and Culmen International "
+       "LLC,* Alexandria, Virginia (SPE5B1-27-D-0002, $116,000,000), have each been awarded a firm-fixed-price, "
+       "indefinite-delivery/indefinite-quantity contract under solicitation SPE5B1-25-R-0002 for facilities "
+       "maintenance, repair and operations supplies. This was a competitive acquisition with 22 responses received.")
+
+
+def test_one_companys_own_figure_among_several_is_labeled_as_its_own():
+    """war.gov, Dec. 1, 2026 (DLA): the first figure is ADS's own contract, one of three listed. It used to be quoted
+    as the bare "$524,000,000" and read as a combined award to "ADS and others"."""
+    h = parse.headline(ADS)
+    assert h["amount"] == 524_000_000 and h["listed"] == 3 and h["listed_total"] == 765_000_000
+    assert h["kind"] == "announced value of this company's contract"
+    assert h["phrase"] == ("Atlantic Diving Supply Inc.,* doing business as ADS, Virginia Beach, Virginia "
+                           "(SPE5B1-27-D-0003, $524,000,000)")
+    assert h["phrase"] in ADS
+    a = {"kind": h["kind"], "listed": 3, "listed_total": 765_000_000.0, "multi": True}
+    assert render._kind_words(a).endswith("one of 3 contracts the announcement lists, $765 million in all")
+    assert render._combined(a) == "" and render._combined({**a, "listed": None}) != ""
+
+
+def test_a_single_parenthetical_figure_is_not_a_list():
+    one = ("Acme Corp., Dayton, Ohio (SPE5B1-27-D-0003, $24,000,000), has been awarded a firm-fixed-price contract "
+           "for widgets.")
+    assert not parse.headline(one).get("listed")
+
+
+def test_small_business_mark_is_dropped_mid_name_too():
+    assert render.company_name("Atlantic Diving Supply Inc.,* doing business as ADS") == \
+        "Atlantic Diving Supply Inc., doing business as ADS"
+    assert render.company_name("Petro Star Inc.*") == "Petro Star Inc."

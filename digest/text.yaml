@@ -33,6 +33,7 @@ text:
   name_unextracted: "**“{opening}”** (name not extracted)"
   company_unextracted: "**company not extracted**"
   and_others: " and others"
+  listed: ", one of {n} contracts the announcement lists, {total} in all"
   announcement_link: "[{day} announcement]({link})"
 
   lead_none: No contract awards were announced this week.
