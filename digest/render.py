@@ -245,6 +245,9 @@ def note(f: dict) -> str | None:
     if f["missing_weekdays"]:
         parts.append(t("missing_days", days=", ".join(
             f"{WEEKDAY[dt.date.fromisoformat(d).weekday()]}, {day(d)}" for d in f["missing_weekdays"])))
+    n = len(f["no_amount"])   # announcements dated in the week that have no dollar figure to rank or total
+    if n:
+        parts.append(t("no_amount_one") if n == 1 else t("no_amount_many", n=n))
     return " ".join(parts) or None
 
 

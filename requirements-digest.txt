@@ -1,8 +1,8 @@
 # The weekly email (digest/) and its tests. No browser needed.
-huggingface_hub
-pandas
-pyarrow
+huggingface_hub==2.6.0
+pandas==3.1.2
+pyarrow==26.0.1
 python-dotenv
 pytest
 pyyaml
-topic-mail @ git+https://github.com/abigailhaddad/topic-mail@368f74f
+topic-mail @ git+https://github.com/abigailhaddad/topic-mail@15335284bae4b61bf3212f8d4fb349de39259eed

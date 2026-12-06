@@ -1,5 +1,5 @@
 playwright
-huggingface_hub
-pandas
-pyarrow
+huggingface_hub==2.6.0
+pandas==3.1.2
+pyarrow==26.0.1
 python-dotenv
