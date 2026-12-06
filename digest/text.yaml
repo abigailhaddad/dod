@@ -71,6 +71,8 @@ text:
   heading_moves: Biggest moves by service or agency
   heading_flagged: Sole-source, not competed or undefinitized, as the text says
   missing_days: "No announcements are dated {days}."
+  no_amount_one: "1 announcement this week gave no dollar figure, so it isn't counted or listed above."
+  no_amount_many: "{n} announcements this week gave no dollar figure, so they aren't counted or listed above."
 
   # A line under a section whose cap (facts.TOP_*) left items out; nothing when all fit. Counts only, no dates.
   more_largest: "{shown} of {total} awards with a dollar figure this week, counting the top item; {more} smaller not in this list."

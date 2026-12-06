@@ -66,15 +66,17 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy
 
-      - name: Open or comment on issue on failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          title="Daily scrape failed"
-          body="Run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Shards pushed before the failure stay on Hugging Face; a [health] PROBLEM line in the scrape log means war.gov's listing or layout looked wrong. The next run re-scrapes the last 10 days."
-          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number -q '.[0].number')
-          if [ -n "$num" ]; then gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body"; else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
+  # A failed or cancelled run opens an issue, or comments on the open one (a separate job, so a timeout is seen too).
+  notify:
+    needs: scrape-and-deploy
+    if: always()
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@15335284bae4b61bf3212f8d4fb349de39259eed
+    permissions:
+      issues: write
+    with:
+      result: ${{ needs.scrape-and-deploy.result }}
+      title: Daily scrape failed
+      body_suffix: ". Shards pushed before the failure stay on Hugging Face; a [health] PROBLEM line in the scrape log means war.gov's listing or layout looked wrong. The next run re-scrapes the last 10 days."
 
   # GitHub disables scheduled workflows in a public repo after 60 days with no commits, and this workflow
   # never commits. Same check as oira-meetings: an empty commit once the newest commit is 45+ days old.

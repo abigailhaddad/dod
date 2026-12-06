@@ -119,11 +119,18 @@ def _phrase(text: str, start: int, end: int) -> tuple[str, int]:
     return raw, right
 
 
-def _kind(phrase: str, amount_text: str, context: str) -> str:
+def _kind(phrase: str, amount_text: str, context: str, sentence: str = "", before: str = "") -> str:
     """What the text calls the figure, in plain words, from the phrase it came from. `context` is the text from
-    the first 'awarded' before the figure to the end of the phrase, for the kind of action."""
+    the first 'awarded' before the figure to the end of the phrase, for the kind of action. `before` is the
+    figure's own sentence up to the figure and `sentence` the whole sentence: the phrase can start after the
+    words that say what the figure is ("The maximum combined dollar value, including ..., for all nine contracts
+    is $4,000,000,000"), so "combined", "cumulative", "maximum", "ceiling" and "multiple-award" are looked for
+    there too."""
     i = phrase.find(amount_text)
     pre, post = phrase[:i].lower(), phrase[i + len(amount_text):].lower()
+    pre = before.lower() + " " + pre
+    if re.search(r"multiple[- ]award", sentence, re.I) and not re.search(r"combined|cumulative", pre):
+        pre += " combined"
     allw = re.sub(r"for each order of", "", context.lower())
     pre, post = pre.replace("fixed-ceiling", ""), post.replace("fixed-ceiling", "")  # a contract type, not a value
     if re.search(r"cumulative (?:face )?value(?: of the contract)? to\s*$", pre):
@@ -160,7 +167,11 @@ def headline(text: str) -> dict | None:
         phrase, right = amt, e
     first = re.compile(r"\bawarded\b|\bcompete\b", re.I).search(text, max(0, s - 300), s)
     context = text[first.start() if first else max(0, s - 300):right]
-    return {"amount": v, "amount_text": amt, "phrase": phrase, "end": right, "kind": _kind(phrase, amt, context)}
+    ends = sentence_ends(text)
+    begin = max([x for x in ends if x <= s], default=0)
+    finish = min([x for x in ends if x >= e], default=len(text))
+    kind = _kind(phrase, amt, context, text[begin:finish], text[begin:s])
+    return {"amount": v, "amount_text": amt, "phrase": phrase, "end": right, "kind": kind}
 
 
 def purpose(text: str, after: int, max_words: int = 12) -> str | None:

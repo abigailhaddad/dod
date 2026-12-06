@@ -306,6 +306,31 @@ def test_draft_dry_run_and_fresh_send_stay_green(monkeypatch, tmp_path):
     assert modes == ["send"]
 
 
+def test_empty_week_is_quiet_only_when_the_data_is_fresh(monkeypatch, tmp_path):
+    """A week with no awards used to exit 0 before any freshness check; stale data now fails the run."""
+    run, modes = _fake_run(monkeypatch, stale=True)
+    monkeypatch.setattr(run.facts, "compute", lambda df, week, meta: {
+        "lead": None, "largest": [], "withdrawn": [], "new_names": [], "flagged": [], "awards_in_week": 0,
+        "new_names_total": 0, "near_names": [], "moves_all": [], "missing_weekdays": [],
+        "week": "2026-11-16", "week_end": "2026-11-22"})
+    args = ["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]
+    assert run.main(args) == 3
+    monkeypatch.setattr(run, "freshness", lambda f, meta: [])
+    assert run.main(args) == 0
+    assert modes == []
+
+
+def test_sent_post_uses_the_sent_copy_on_a_rerun(monkeypatch, tmp_path):
+    run, modes = _fake_run(monkeypatch, stale=False)
+    got = {}
+    monkeypatch.setattr(run.posts, "was_sent", lambda r: True)
+    monkeypatch.setattr(run.posts, "sent_copy", lambda r, s, b: ("Sent subject", "Sent body", "2026-12-03T14:00:00Z"))
+    monkeypatch.setattr(run.posts, "write_post", lambda root, tag, slug, week, s, b, **kw: got.update(s=s, b=b, kw=kw)
+                        or tmp_path / "p.md")
+    assert run.main(["--mode", "send", "--out", str(tmp_path / "out"), "--root", str(tmp_path)]) == 0
+    assert got["s"] == "Sent subject" and got["b"] == "Sent body" and got["kw"] == {"sent_at": "2026-12-03T14:00:00Z"}
+
+
 WEEK = {"week": "2026-11-16", "week_end": "2026-11-22"}
 
 
@@ -352,7 +377,7 @@ def test_weekly_workflow_uses_topic_mail():
     send exits 3 and fails the step) and the notify workflow, which opens an issue when the run fails or is
     cancelled, but only for scheduled runs and real dispatches, never for example or dry-run dispatches."""
     import yaml
-    pin, sha = "368f74f", "368f74fb37ae2ca07fbb350b0a20e444f02659fb"   # pip pin (short); uses: lines need the full SHA
+    pin = sha = "15335284bae4b61bf3212f8d4fb349de39259eed"
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly_email.yml").read_text())
     step = next(s for s in wf["jobs"]["email"]["steps"] if s.get("name") == "Build the week")
     assert step["uses"] == f"abigailhaddad/topic-mail/.github/actions/send-mode@{sha}"
@@ -646,3 +671,45 @@ def test_cut_note_for_moves_and_a_withdrawn_top_item():
     assert render.more_line(f, "moves") == "2 of 5 shown; 3 more not listed."
     assert render.more_line(f, "largest") == ("4 of 11 awards with a dollar figure this week that weren't withdrawn; "
                                               "7 smaller not in this list.")
+
+
+# The real Walsh Federal paragraph (war.gov, Nov. 30, 2026), trimmed after the figure's sentence. The phrase around the
+# figure starts after "maximum combined", so the label has to come from the sentence.
+WALSH = ("Walsh Federal LLC, Chicago, Illinois (N6247027D0004); The Whiting-Turner Contracting Co., Towson, Maryland "
+         "(N6247027D0005); Consigli Construction Co. Inc., Milford, Massachusetts (N6247027D0006); ECC Atlantic "
+         "Construction LLC, Burlingame, California (N6247027D0007); Alberici Constructors Inc., St. Louis, Missouri "
+         "(N6247027D0008); Methuen-MEB-Traylor JV, Plaistow, New Hampshire (N6247027D0009); Skanska MACC JV, East "
+         "Elmhurst, New York (N6247027D0010); CMS-Michels Civil Constructors JV LLC, Brownsville, Wisconsin "
+         "(N6247027D0011); and MACC Atlantic Constructors, Omaha, Nebraska (N6247027D0012), are each awarded an "
+         "indefinite-delivery/indefinite-quantity, multiple award design-build/design-bid-build contract. This contract "
+         "provides for new construction, renovation, alteration, and repair for large general, industrial, and "
+         "waterfront construction projects in support of the Shipyard Infrastructure Optimization Program. The maximum "
+         "combined dollar value, including the base period of three years and two one-year option periods, for all nine "
+         "contracts is $4,000,000,000. MACC Atlantic Constructors is being awarded the seed project, task order "
+         "N6247027F0016, at $29,084,159 for B60 Nuclear Containments Production Facility at Portsmouth Naval Shipyard, "
+         "Kittery, Maine.")
+
+
+def test_kind_reads_the_sentence_around_the_figure_not_only_the_phrase():
+    h = parse.headline(WALSH)
+    assert h["amount"] == 4e9
+    assert h["kind"] == "announced combined ceiling of a contract"
+    # "multiple-award" in the figure's sentence, with no "combined" before it
+    t = "Acme Inc., Reston, Virginia, and Beta LLC, Reston, Virginia, were awarded a $900,000,000 multiple-award contract for tents."
+    assert parse.headline(t)["kind"] == "announced combined value of a contract"
+    # a single award is unchanged
+    assert parse.headline(MOD)["kind"] == "announced value of a modification"
+
+
+def test_awards_without_a_dollar_figure_are_counted_in_the_email():
+    week = dt.date(2026, 11, 30)
+    none = "Bath Iron Works Corp., Bath, Maine, is awarded a cost-only modification to a previously awarded contract (N00024-20-C-2300) for ship support."
+    rows = [("2026-11-30", "NAVY", "Walsh Federal LLC", WALSH), ("2026-12-01", "NAVY", "Bath Iron Works Corp.", none)]
+    f = facts.compute(_df(rows), week)
+    assert len(f["no_amount"]) == 1
+    assert "1 announcement this week gave no dollar figure" in render.body(f)
+    rows.append(("2026-12-02", "NAVY", "Bath Iron Works Corp.", none.replace("2300", "2301")))
+    f = facts.compute(_df(rows), week)
+    assert "2 announcements this week gave no dollar figure" in render.body(f)
+    f = facts.compute(_df(rows[:1]), week)
+    assert "no dollar figure" not in render.body(f)

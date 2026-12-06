@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from topic_mail import HELD_EXIT, posts
+from topic_mail import HELD_EXIT, posts, quiet_exit
 
 from . import data, facts, render
 from .methods import SLUG
@@ -129,8 +129,10 @@ def main(argv=None) -> int:
         log({"NOT SAVED OR SENT": problems})
         return 1
     if f["lead"] is None:
-        log({"nothing_to_send": "no awards in the week"})
-        return 0
+        # An empty week looks the same as a scrape that stopped: the freshness check runs before it counts as quiet.
+        problems = freshness(f, meta) + unresolved(f, meta.get("failed_articles"))
+        log({"nothing_to_send": "no awards in the week", "problems": problems})
+        return quiet_exit(problems, "DoD weekly email")
     held = False   # a held send saves a draft and then fails the run, so someone notices
     missing = unresolved(f, meta.get("failed_articles"))
     if missing:
@@ -148,7 +150,8 @@ def main(argv=None) -> int:
         r = send(TOPIC, subject[:250], text, edition=edition, mode=a.mode, preview_to=a.preview_to or None)
         log({"topic": TOPIC, "edition": edition, **{x: r.get(x) for x in ("action", "id", "status")}})
         if a.mode == "send" and not a.example and posts.was_sent(r):
-            p = posts.write_post(a.root, TOPIC, SLUG, week.isoformat(), subj, text)
+            sent_subject, sent_body, sent_at = posts.sent_copy(r, subj, text)   # what Buttondown has, on a rerun
+            p = posts.write_post(a.root, TOPIC, SLUG, week.isoformat(), sent_subject, sent_body, sent_at=sent_at)
             log({"post": str(p)})
     if held:
         log({"HELD": "the scheduled send was saved as a draft because the data is stale or incomplete (reasons above); "
