@@ -377,7 +377,7 @@ def test_weekly_workflow_uses_topic_mail():
     send exits 3 and fails the step) and the notify workflow, which opens an issue when the run fails or is
     cancelled, but only for scheduled runs and real dispatches, never for example or dry-run dispatches."""
     import yaml
-    pin = sha = "15335284bae4b61bf3212f8d4fb349de39259eed"
+    pin = sha = "afd5ffc1268f0646b2521dcafe2fdf4045a1b34c"
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly_email.yml").read_text())
     step = next(s for s in wf["jobs"]["email"]["steps"] if s.get("name") == "Build the week")
     assert step["uses"] == f"abigailhaddad/topic-mail/.github/actions/send-mode@{sha}"
