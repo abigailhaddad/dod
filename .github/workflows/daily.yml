@@ -70,7 +70,7 @@ jobs:
   notify:
     needs: scrape-and-deploy
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@15335284bae4b61bf3212f8d4fb349de39259eed
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@961a0cbaf0ea6f8b1da9d2357940ba7edb2f0e77
     permissions:
       issues: write
     with:
