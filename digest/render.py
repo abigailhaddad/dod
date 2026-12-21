@@ -143,11 +143,21 @@ def _purpose(a: dict, min_words: int) -> tuple[str, str] | None:
     return form, _quote(t("purpose", purpose=p) if form == "for" else p)
 
 
+def plain_kind(kind: str) -> str:
+    """parse's words for a figure in plain English (text.yaml kind_plain, in order): "announced combined ceiling of
+    a contract" -> "announced combined maximum value of a contract", "an undefinitized action" -> "an action started
+    before its terms or price were agreed (undefinitized)" (Dec 21, 2026 review: ceiling and undefinitized lose a
+    reader). parse and the saved facts keep their own words; only the email's text changes."""
+    for old, new in TEXT["kind_plain"].items():
+        kind = kind.replace(old, new)
+    return kind
+
+
 def _kind_words(a: dict) -> str:
     """What the figure is, plus, for one company's own figure among several listed, how many and their sum."""
     if a.get("listed"):
-        return a["kind"] + t("listed", n=a["listed"], total=money(a["listed_total"]))
-    return a["kind"]
+        return plain_kind(a["kind"]) + t("listed", n=a["listed"], total=money(a["listed_total"]))
+    return plain_kind(a["kind"])
 
 
 def _combined(a: dict) -> str:

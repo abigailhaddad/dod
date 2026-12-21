@@ -39,7 +39,7 @@ text:
   lead_none: No contract awards were announced this week.
   lead_amount: "{amount} {combined}{noun}"
   combined: "combined "
-  noun_ceiling: ceiling
+  noun_ceiling: maximum          # the top item and subject: as short as "ceiling", so a subject keeps "withdrawn"
   noun_award: award
   purpose: "for {purpose}"
   lead_withdrawn: >-
@@ -50,6 +50,13 @@ text:
   lead: "The largest award announced this week: {what} from the {service} to {name}{others}{purpose} ({link})."
   lead_purpose: ", {quote}"
   lead_purpose_this: "; {quote}"
+
+  # parse's words for a figure, as the email says them (render.plain_kind), replaced in this order. FAR 2.101: an
+  # undefinitized contract action is one whose terms, specifications or price are not agreed before work begins.
+  kind_plain:
+    combined ceiling: combined maximum value
+    ceiling: maximum value
+    an undefinitized action: an action started before its terms or price were agreed (undefinitized)
 
   what_purpose: "{kind}, {purpose}"
   what_purpose_this: "{kind}: {purpose}"
@@ -70,7 +77,7 @@ text:
   heading_withdrawn: Withdrawn after announcement
   heading_new_names: "Company names not in any earlier announcement back to {since}"
   heading_moves: Biggest moves by service or agency
-  heading_flagged: Sole-source, not competed or undefinitized, as the text says
+  heading_flagged: Awarded without competition, or started before the terms were agreed, in the announcement's words
   missing_days: "No announcements are dated {days}."
   no_amount_one: "1 announcement this week gave no dollar figure, so it isn't counted or listed above."
   no_amount_many: "{n} announcements this week gave no dollar figure, so they aren't counted or listed above."
@@ -90,4 +97,4 @@ text:
     - Selection: largest awards, company names not in any earlier announcement, and service or agency totals far from their usual week ([digest/facts.py]({code}/digest/facts.py))
     - Writing: code only ([digest/render.py]({code}/digest/render.py))
     - Checks: each quote must appear word for word in its announcement and each dollar figure must be one the code computed, or nothing is drafted or sent ([digest/render.py]({code}/digest/render.py)); a send needs a freshly updated dataset ([digest/run.py]({code}/digest/run.py))
-    - Caveat: the dollar figure war.gov leads with may be a contract ceiling or the value of a modification, not money spent; each figure in the email says which kind it is
+    - Caveat: the dollar figure war.gov leads with may be a contract's maximum value (its ceiling) or the value of a modification, not money spent; each figure in the email says which kind it is

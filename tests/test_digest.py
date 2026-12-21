@@ -139,18 +139,18 @@ def test_compute_withdrawn_leads_and_is_left_out():
     assert f["new_names"] == []
     subj, body = render.subject(f), render.body(f)
     assert render.check(f, subj, body) == []
-    assert body.startswith("**Top item**\n\nThe week's largest announcement, a $16.1 billion combined ceiling from the "
+    assert body.startswith("**Top item**\n\nThe week's largest announcement, a $16.1 billion combined maximum from the "
                            "Air Force")
     # the withdrawn lead is not repeated under "Withdrawn after announcement", which has nothing else this week
     assert body.count("$16.1 billion") == 1 and "Withdrawn after announcement" not in body
     # Lockheed is a largest award and sole-source: it is listed once, under the largest awards, with what it buys
     assert body.count("- **Lockheed") == 1 and f["flagged"] == []
-    assert ("**Lockheed Martin Corp.**, Navy: $1.5 billion, announced ceiling of a modification, “for TRIDENT II … "
+    assert ("**Lockheed Martin Corp.**, Navy: $1.5 billion, announced maximum value of a modification, “for TRIDENT II … "
             "missile production and deployed systems support”.") in body
     assert "“The contracts were not awarded.”" in body
     # the correction's date is always given; a bare "Monday" would be a day outside the email's week
     assert "withdrawn in a correction posted Monday, Nov. 23: “The contracts were not awarded.”" in body
-    assert subj == f"{TOPIC}: $16.1 billion combined ceiling withdrawn"
+    assert subj == f"{TOPIC}: $16.1 billion combined maximum withdrawn"
     # The footer is one line, last: the methods page, then the code. Code only, so no Claude.
     assert not checks.footer_problems(body, how_url("dod"), REPO, claude=False)
 
@@ -588,7 +588,7 @@ def test_subject_names_the_top_award_and_no_date():
     rows = [("2026-11-20", "NAVY", "Lockheed Martin Corp.", LETTER)]
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     subj, body = render.subject(f), render.body(f)
-    assert subj == f"{TOPIC}: $1.5 billion ceiling from the Navy"   # with the company it would be 87 characters
+    assert subj == f"{TOPIC}: $1.5 billion maximum from the Navy"   # with the company it would be 87 characters
     assert len(subj) <= render.SUBJECT_MAX_CHARS
     assert "2026" not in subj and "Nov" not in subj and "week" not in subj
     assert render.check(f, subj, body) == []
@@ -597,11 +597,11 @@ def test_subject_names_the_top_award_and_no_date():
 def test_subject_drops_parts_to_fit_never_a_ragged_cut():
     rows = [("2026-11-20", "NAVY", "V2X Inc.", LETTER.replace("Lockheed Martin Corp.", "V2X Inc."))]
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
-    assert render.subject(f) == f"{TOPIC}: $1.5 billion ceiling to V2X Inc."
+    assert render.subject(f) == f"{TOPIC}: $1.5 billion maximum to V2X Inc."
     rows = [("2026-11-20", "DEFENSE LOGISTICS AGENCY", "A Very Long Company Name Holdings International LLC", LETTER)]
     f = facts.compute(_df(rows), dt.date(2026, 11, 16))
     subj = render.subject(f)
-    assert subj == f"{TOPIC}: $1.5 billion ceiling"   # whole parts dropped, never a name cut in half
+    assert subj == f"{TOPIC}: $1.5 billion maximum"   # whole parts dropped, never a name cut in half
     assert "…" not in subj and len(subj) <= render.SUBJECT_MAX_CHARS
 
 
@@ -746,3 +746,15 @@ def test_small_business_mark_is_dropped_mid_name_too():
     assert render.company_name("Atlantic Diving Supply Inc.,* doing business as ADS") == \
         "Atlantic Diving Supply Inc., doing business as ADS"
     assert render.company_name("Petro Star Inc.*") == "Petro Star Inc."
+
+
+def test_figure_kinds_are_in_plain_words_in_the_email():
+    """Dec 21, 2026 review: "announced combined ceiling of a contract", "an undefinitized action" and the heading
+    "Sole-source, not competed or undefinitized, as the text says" lose a reader. parse keeps its words; the email
+    says them plainly."""
+    assert render.plain_kind("announced combined ceiling of a contract") == "announced combined maximum value of a contract"
+    assert render.plain_kind("announced ceiling of an order") == "announced maximum value of an order"
+    assert render.plain_kind("announced value of an undefinitized action") == \
+        "announced value of an action started before its terms or price were agreed (undefinitized)"
+    assert render.plain_kind("announced value of a modification") == "announced value of a modification"
+    assert "Sole-source" not in render.t("heading_flagged") and "as the text says" not in render.t("heading_flagged")
