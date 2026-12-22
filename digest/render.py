@@ -144,10 +144,7 @@ def _purpose(a: dict, min_words: int) -> tuple[str, str] | None:
 
 
 def plain_kind(kind: str) -> str:
-    """parse's words for a figure in plain English (text.yaml kind_plain, in order): "announced combined ceiling of
-    a contract" -> "announced combined maximum value of a contract", "an undefinitized action" -> "an action started
-    before its terms or price were agreed (undefinitized)" (Dec 21, 2026 review: ceiling and undefinitized lose a
-    reader). parse and the saved facts keep their own words; only the email's text changes."""
+    """parse's words for a figure in plain English: text.yaml kind_plain, applied in order."""
     for old, new in TEXT["kind_plain"].items():
         kind = kind.replace(old, new)
     return kind
